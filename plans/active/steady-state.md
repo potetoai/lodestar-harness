@@ -159,6 +159,7 @@ report." The agent routes the phase through the Router as usual.
 | 2026-11-19 | 4 | Phase 0 early: project C's high-risk routes make 65% of runs (PR #222) |
 | 2026-11-24 | 5 | Gate S5-0 met; TokenEconomizer kept (option F) |
 | 2026-11-24 | 7 | Phase 4: closed-phase rule in `rules/documentation.md` (PR #238) |
+| 2026-11-29 | 1 | Gates S1-1 and S1-2 met |
 
 ## 9. Decision log
 

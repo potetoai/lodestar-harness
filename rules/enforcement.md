@@ -55,8 +55,8 @@ runs it and can hold again. Notes (`.ai/`, `docs/` at the project root,
 `*.md`) changed since count as the same files, so a failure the branch cannot
 fix (another branch's install in the folder, a broken tool) does not hold
 again at each plan edit. CI stays the gate. Under a Tests-First lock
-the hold message says how to stop mid-build: write `.ai/handoff.md`, stop
-again.
+the hold message says how to stop mid-build (an owner's pause too): write
+`.ai/handoff.md`, stop again.
 
 A pass is remembered the same way: when the files did not change since
 `verify` last passed (the agent only answered a question), the Stop hook does

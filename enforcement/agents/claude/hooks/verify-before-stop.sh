@@ -305,9 +305,9 @@ fi || {
   [ "${n:-0}" = 3 ] && echo "Third hold for this failure: the next stop with it is let go. If you cannot fix it, tell the owner it still fails." >&2
   # Tests-first: unfinished builder work fails the locked tests by design.
   if [ ${#locked[@]} -gt 0 ]; then
-    echo "If only locked Tests-First tests fail because the builder step is unfinished (for example you" >&2
-    echo "stop for a context handoff), do not weaken them: write .ai/handoff.md and stop again; the same" >&2
-    echo "failure with no code change is let go." >&2
+    echo "If the builder step is unfinished and you must stop (the owner asked to pause, or a context" >&2
+    echo "handoff), do not weaken the locked tests or finish the work just to pass." >&2
+    echo "Instead write .ai/handoff.md and stop again; the same failure with no code change is let go." >&2
   fi
   exit 2
 }

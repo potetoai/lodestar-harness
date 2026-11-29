@@ -101,6 +101,10 @@ before approving. It starts `- Run <n> (full, <date>):` or
   criteria as written.
 - Bans stricter than the goal needs, which block correct behavior.
 - Criteria that cannot be tested, or that describe code instead of behavior.
+- Steps that edit an already-locked test after the first `Tests-First:` round
+  that follows the approval (often a later PR): that round uses the relock
+  window up, so the edit cannot pass. Plan it as `rules/testing.md`,
+  "Tests-first mode", says.
 
 ## Output
 

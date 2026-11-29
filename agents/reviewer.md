@@ -41,6 +41,9 @@ Check:
 ## Review Principles
 
 - Review the actual code, not the agent's explanation.
+- Leave the workspace as you found it: run checks through the project's `make`
+  targets, or the package manager its lock file names (never `pnpm` or `yarn`
+  in an npm repo: they may install first), and install nothing.
 - Start from the diff you were given; open other files only when a finding
   needs them (`workflows/build-review.md`, Review cost).
 - What the dispatcher puts in the reviewer's brief:
