@@ -87,7 +87,7 @@ Done when: the 2026-12-09 count carries the line and the owner has seen it.
 
 | Gate | Measure (source) | Minimum | Check | Stop | Status |
 |---|---|---|---|---|---|
-| S1-1 Rhythm kept | `VERSION` raises on main, urgent ones apart (`git log -- enforcement/VERSION`, PR text) | 14 days after phase 1 merges | 2026-11-27 | 2026-12-18 | waiting |
+| S1-1 Rhythm kept | `VERSION` raises on main, urgent ones apart (`git log -- enforcement/VERSION`, PR text) | 14 days after phase 1 merges | 2026-11-27 | 2026-12-18 | met 2026-11-29 (11-15 to 11-29: 1 batch, 2.9.18; 2 urgent, 2.9.19 and 2.9.20) |
 | S1-2 Handoff short | Lines in `.ai/handoff.md` at each session end (read by hand, 5 sessions) | 5 sessions | 2026-11-27 | 2026-12-18 | waiting |
 | S1-3 Share | This repo's share of cost, 14 days (`scripts/usage-report.py`); target 5%, 10% if 5% proves too hard | 14 days after phase 1 merges | 2026-12-09 | 2026-12-30 | waiting (11.2% on 2026-11-13) |
 
@@ -112,6 +112,7 @@ Done when: the 2026-12-09 count carries the line and the owner has seen it.
 | 2026-11-13 | none | Plan written |
 | 2026-11-15 | 0 | Why eleven releases: table below (PR #201) |
 | 2026-11-15 | 1 | Release check, release-day text, exception tightened (PR #207) |
+| 2026-11-29 | 1, 2 | Gate S1-1 met; gate S1-2 met (handoff 25, 26, 26, 26, 26 lines) |
 
 Phase 0, from `git log -- enforcement/VERSION` and each release PR's text.
 "Urgent" means a reason on the rule's list (`enforcement/README.md` section 3).
