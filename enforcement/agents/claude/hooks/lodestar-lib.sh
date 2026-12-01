@@ -189,12 +189,24 @@ fresh_approval() {
 
 # Relock window: an active plan holds a fresh owner approval (fresh_approval),
 # so the tester may rewrite locked tests until that plan's round is committed.
+# A plan no valid round carried yet (a parent plan, a new task) opens it only
+# with an approval given after the last valid round (not in that round's
+# approvals log): an old approval of a plan that never locks tests must not
+# keep the lock open for every other plan.
 relock_window() {
-  local p used
-  last_valid_tests_first >/dev/null && [ -f .ai/approvals.log ] || return 1
+  local p r h used carried log
+  r=$(last_valid_tests_first) && [ -f .ai/approvals.log ] || return 1
   used=$(used_hashes)
+  carried=$(for c in $(git log --format=%H --grep='^Tests-First:' 2>/dev/null); do
+    valid_tests_first "$c" && git -c core.quotepath=off diff-tree --root --no-commit-id --name-only -r "$c"
+  done)
+  log=$(git show "$r:.ai/approvals.log" 2>/dev/null | tr -d '\r')
   for p in .ai/plans/active/*.md; do
-    [ -f "$p" ] && fresh_approval "$(criteria_hash < "$p")" "$p" "$used" < .ai/approvals.log && return 0
+    [ -f "$p" ] || continue
+    h=$(criteria_hash < "$p")
+    fresh_approval "$h" "$p" "$used" < .ai/approvals.log || continue
+    grep -qxF -- "$p" <<<"$carried" && return 0
+    tr -d '\r' < .ai/approvals.log | grep -vxFf <(printf '%s\n' "$log") | fresh_approval "$h" "$p" "" && return 0
   done
   return 1
 }

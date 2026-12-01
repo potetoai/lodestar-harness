@@ -128,7 +128,7 @@ and E2/E3 are dropped.
 
 | Gate | Measure (source) | Minimum | Check | Stop | Status |
 |---|---|---|---|---|---|
-| EV-3 More suites | Router suite runs in PRs that changed `router/ROUTER.md` (PR text `Lodestar evals:` lines), and how many found a drop that was fixed or text that was cut | 5 runs, at least 1 that changed a PR; count only runs after the phase 2 rule is merged (if it is not merged by the check day, log the count and set a new check day) | 2026-12-01 | 2026-12-22 | waiting (0) |
+| EV-3 More suites | Router suite runs in PRs that changed `router/ROUTER.md` (PR text `Lodestar evals:` lines), and how many found a drop that was fixed or text that was cut | 5 runs, at least 1 that changed a PR; count only runs after the phase 2 rule is merged (if it is not merged by the check day, log the count and set a new check day) | 2026-12-01 | 2026-12-22 | waiting (1 run, #235; 0 changed a PR) |
 
 ## 6. Open questions (owner)
 
@@ -157,6 +157,7 @@ Questions 1-3 were decided on 2026-11-02; see the decision log.
 | 2026-11-02 | 0 | Gate EV-0: go (owner). Open questions 1-3 decided, PR #129 |
 | 2026-11-02 | 1 | Router suite, 13 cases in `evals/router/`, PR #130: with Lodestar 13/13 (1.00), baseline 10/13 (mean delta +0.15), 860k tokens (opus, 1 run). Scores in `evals/router/scores.md`. Waits for owner approval before phase 2 |
 | 2026-11-04 | 2 | Owner go; when-to-run rule added to `AGENTS.md`, PR #138 |
+| 2026-12-01 | 3 | EV-3 check: 1 run (#235), none changed a PR; under the minimum, waits to the stop day 12-22 |
 
 ## 9. Decision log
 

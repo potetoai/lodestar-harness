@@ -94,7 +94,7 @@ locked=() c=''
 if [ -f .claude/hooks/lodestar-lib.sh ] && . .claude/hooks/lodestar-lib.sh; then
   locked_tests_changed; rc=$?
   c=$lock_base locked=("${lock_list[@]}")
-  [ -n "$c" ] && relock_window && c='' locked=()
+  [ -n "$c" ] && relock_window && locked=()
 fi
 if [ "${rc:-1}" = 0 ]; then
   echo "Not done yet: tests locked by commit $(git log -1 --format='%h %s' "$lock_base") were changed:" >&2
