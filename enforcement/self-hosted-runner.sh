@@ -23,6 +23,7 @@ ghq() { "$GH" "$@" | tr -d '\r'; }
 if [ $off = 1 ]; then
   rc=0
   for r in "$@"; do ghq variable delete LODESTAR_RUNNER -R "$r" && echo "$r: CI back on GitHub's runner." || rc=1; done
+  echo "When no repo uses this machine's runners any more: delete the Startup file lodestar-wsl*.vbs (Windows: %APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup) and run 'wsl --shutdown'. The runners stay registered; the next run without --off switches back."
   exit $rc
 fi
 [ "$(uname -s)" = Linux ] || die "run this inside Linux or WSL."

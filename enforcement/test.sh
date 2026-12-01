@@ -2453,5 +2453,7 @@ t "runner script: parses" bash -n "$srs"
 mkdir -p "$tmp/srbin"; printf '#!/bin/sh\necho "$*" >> "%s/gh.log"\n' "$tmp" > "$tmp/srbin/gh"; chmod +x "$tmp/srbin/gh"
 PATH="$tmp/srbin:$PATH" bash "$srs" --off o/r >/dev/null
 t "runner script: --off deletes the repo variable" grep -q "variable delete LODESTAR_RUNNER -R o/r" "$tmp/gh.log"
+PATH="$tmp/srbin:$PATH" bash "$srs" --off o/r 2>&1 | grep -q "wsl --shutdown"; t "runner script: --off says how to stop WSL" [ $? = 0 ]
+t "merge-pr: a billing stop points to running CI on this machine" grep -qF "Optional: run CI on this machine" "$here/agents/claude/hooks/merge-pr.sh"
 bash "$here/test-parity.sh" || failed=1
 [ $failed = 0 ] && echo "All tests passed." || { echo "Some tests failed."; exit 1; }
