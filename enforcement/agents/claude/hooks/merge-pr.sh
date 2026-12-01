@@ -317,6 +317,7 @@ if [ $rc = 0 ]; then
 elif [ -n "$mark" ] && not_started; then
   echo "GitHub did not start CI on PR #$n, Actions minutes or billing ($(date +%Y-%m-%d))" > "$mark"
   echo "merge-pr: GitHub did not start CI (no Actions minutes or a billing limit). Until CI runs again, every stop runs the full 'make verify'." >&2
+  echo "merge-pr: a private repo can run CI on this machine until the minutes reset: Lodestar enforcement/setup-guide.md, 'Optional: run CI on this machine'. Tell the owner." >&2
 fi
 [ $rc = 0 ] || die "CI is not green on PR #$n (gh pr checks exit $rc); not merged." "$(tail -n 15 <<<"$out")
 If CI could not run at all (for example no Actions minutes left), run on the PR's branch:

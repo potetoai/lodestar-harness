@@ -183,9 +183,16 @@ Unlike GitHub's runner, this machine keeps what earlier jobs left: a local
 database or service still running, files outside the checkout. A test that
 passes on GitHub but fails here on data it did not create assumed a fresh
 machine: the project's test setup must reset that state in CI (for example
-reset the local database before the tests), not reuse it. To go
-back to GitHub's runner (new month, minutes reset):
-`bash self-hosted-runner.sh --off <owner>/<repo>`.
+reset the local database before the tests), not reuse it.
+
+This repeats each month: the free minutes often run out near the month's
+end and reset on the 1st. On the 1st, go back to GitHub's runner with
+`bash self-hosted-runner.sh --off <owner>/<repo>...` (Git Bash works too);
+when no repo uses this machine any more, delete the Startup file
+`lodestar-wsl*.vbs` and run `wsl --shutdown`, so WSL no longer runs. The
+runners stay registered. When the minutes run out again (`merge-pr.sh`
+says GitHub did not start CI), open WSL and run step 2 again: it skips the
+registration, sets the variable and restores the Startup file.
 
 ## Optional: compact long sessions earlier
 
