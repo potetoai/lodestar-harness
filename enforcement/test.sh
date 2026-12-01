@@ -1050,7 +1050,7 @@ rm .ai/plans/active/copy.md
 mkplan second "second works"; approve
 guard tests/test_lock.py; t "guard: a new plan the owner approves mid-task opens the relock window" [ $? = 0 ]
 g checkout -q -B guard-preapproved; g add -A; g commit -qm 'approve second plan'; progress_round 'another plan round after that approval'
-guard tests/test_lock.py; t "guard: another plan's round does not close a plan's relock window" [ $? = 0 ]
+guard tests/test_lock.py; t "guard: a plan no round carried, approved before the last round, opens no relock window" [ $? = 2 ]
 g checkout -q -f b6r; g clean -qfd
 guard tests/test_lock.py; t "guard: a second round locks its tests again" [ $? = 2 ]
 mkplan lock-demo "lock demo works"
@@ -1479,6 +1479,26 @@ touch "$tmp/ql.fail"; echo 'x = 2' > app.py; g add app.py; out=$(qstop); rc=$?
 t "stop hook: a failure under a lock names the handoff way out" bash -c '[ $1 = 2 ] && grep -q "write .ai/handoff.md and stop again" <<<"$2"' _ "$rc" "$out"
 qstop >/dev/null; t "stop hook: the same failure with no change is let go" [ $? = 0 ]
 rm -f "$tmp/ql.fail"; cd "$here"
+# An approved plan no round carried (a parent plan), approved before another
+# plan's round, opens no relock window: the clean Tests-First HEAD is still
+# skipped and the locked tests stay guarded.
+p=$tmp/parentplan; mkdir -p "$p/tests" "$p/.claude/hooks"; cd "$p"
+cp "$here/agents/claude/hooks/lodestar-lib.sh" .claude/hooks/
+g init -q -b main; echo x > base.txt; mkplan parent "all done"; approve; g add -A; g commit -qm base
+echo 'def test_a(): assert False' > tests/test_a.py
+mkplan q "a works"; approve; echo tests/test_a.py > .ai/test-lock
+g add -A; g commit -qm "tests" -m "Tests-First: q"
+printf 'verify:
+	@exit 1
+' > Makefile; echo Makefile >> .git/info/exclude
+stopl; t "stop hook: another plan's old approval keeps the clean Tests-First HEAD skip" [ $? = 0 ]
+echo 'def test_a(): pass' > tests/test_a.py
+stopl; t "stop hook: another plan's old approval keeps locked tests guarded" [ $? = 2 ]
+git checkout -q -- tests/test_a.py; rm -f "$(git rev-parse --absolute-git-dir)"/lodestar-verify-*
+mkplan q "a works" "b works"; approve; echo 'def test_a(): pass' > tests/test_a.py
+out=$(CLAUDE_PROJECT_DIR=$p bash "$here/agents/claude/hooks/verify-before-stop.sh" 2>&1 <<<'{"stop_hook_active":false}')
+t "stop hook: the locked plan's own new approval still opens the relock window" bash -c '! grep -q "tests locked by" <<<"$1"' _ "$out"
+cd "$here"
 # A completed task's round is no baseline: a new lock being written must not
 # flag tests a later merged change touched.
 p=$tmp/oldlock; mkdir -p "$p/tests" "$p/.claude/hooks"; cd "$p"
