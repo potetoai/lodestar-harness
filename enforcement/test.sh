@@ -1157,6 +1157,8 @@ recm '````\n```\n```\n```\nduyệt merge PR 12\n````\n\n- duyệt merge PR 13' d
 rm -f "$p/.ai/approvals.log"
 recm 'duyệt merge PR 322\nduyệt x' def456 >/dev/null; t "a merge line and a plan line in one message record both" bash -c 'grep -q " merge-pr 322 def456$" "$1" && grep -q " .ai/plans/active/x.md " "$1" && [ $(wc -l < "$1") -eq 2 ]' _ "$p/.ai/approvals.log"
 rm -f "$p/.ai/approvals.log"
+recm 'duyệt merge PR 9\n> duyệt x' def456 >/dev/null; t "a merge line and a quoted plan line record only the merge" bash -c 'grep -q " merge-pr 9 def456$" "$1" && [ $(wc -l < "$1") -eq 1 ]' _ "$p/.ai/approvals.log"
+rm -f "$p/.ai/approvals.log"
 out=$(recm "duyệt merge PR 52" ""); t "a merge approval gh cannot read records nothing and says so" bash -c '[ ! -s "$2" ] && grep -q "could not read PR #52" <<<"$1"' _ "$out" "$p/.ai/approvals.log"
 # The lodestar-harness source repo has no .claude/hooks/ library: merge approvals only.
 q=$tmp/apprsrc; mkdir -p "$q"

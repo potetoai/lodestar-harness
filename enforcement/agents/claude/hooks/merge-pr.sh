@@ -288,7 +288,8 @@ actions_wait() {
   while :; do
     runs=$(gh run list --commit "$oid" --limit 100 --json status,conclusion,name \
       -q '.[] | "\(.status) \(.conclusion) \(.name)"' 2>&1) || { echo "$runs"; return 1; }
-    runs=$(tr -d '\r' <<<"$runs" | grep .)
+    # Only run lines: a gh warning on stderr must not read as a run still going.
+    runs=$(tr -d '\r' <<<"$runs" | grep -E '^(requested|queued|waiting|pending|in_progress|completed) ')
     if [ -z "$runs" ]; then
       try=$((try + 1)); [ $try -ge 6 ] && { echo "no GitHub Actions runs found for $oid"; return 1; }
     elif ! grep -qv '^completed ' <<<"$runs"; then
