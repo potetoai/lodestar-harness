@@ -54,6 +54,7 @@ grep -qE '(chưa|chua|không|khong|đừng|dung|not|don.t|do not)[[:space:]]+(du
 # approval ("duyệt merge PR 1" / "duyệt merge PR 2" on two lines approves both);
 # other lines approve nothing. A quoted or bulleted line ("> duyệt merge PR
 # 9", from a pasted prompt) is not the owner's own words ($own drops it).
+# The message's other approval lines are then read as below.
 nums=$(while IFS= read -r ls; do
   grep -qE '^(duyệt|duyet|approve|approved)([^[:alpha:]]|$)' <<<"$ls" || continue
   grep -qE '(chưa|chua|không|khong|đừng|dung|not|don.t|do not)[[:space:]]+(duyệt|duyet|approve)' <<<"$ls" && continue
@@ -73,7 +74,15 @@ if [ -n "$nums" ]; then
     echo "$now merge-pr $n $oid" >> .ai/approvals.log
     echo "Lodestar: recorded the owner's approval to merge PR #$n at ${oid:0:7}. A new push needs a new approval."
   done
-  exit 0
+  # Other approval lines of the same message ("duyệt merge PR 322" then
+  # "duyệt my-plan") go on below, on their own: a merge line approves no plan.
+  rest=$(while IFS= read -r ls; do
+    grep -qE '^(duyệt|duyet|approve|approved)([^[:alpha:]]|$)' <<<"$ls" || continue
+    grep -qE '(^|[^[:alpha:]])merge[[:space:]]+(pr[[:space:]]*#?|#)[0-9]+' <<<"$ls" && continue
+    printf '%s\n' "$ls"
+  done <<<"$own")
+  [ -n "$rest" ] || exit 0
+  own=$rest start=$rest
 fi
 
 # Plan approvals need the Lodestar library; the lodestar-harness source repo

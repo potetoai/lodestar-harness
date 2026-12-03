@@ -1155,6 +1155,8 @@ recm 'duyệt\n> duyệt merge PR 9\n```\nduyệt merge PR 8\n```' def456 >/dev/
 rm -f "$p/.ai/approvals.log"
 recm '````\n```\n```\n```\nduyệt merge PR 12\n````\n\n- duyệt merge PR 13' def456 >/dev/null; t "a code block closes only on its own mark; a blank first line keeps the bullet strip" bash -c '! grep -q " merge-pr 12 " "$1" && grep -q " merge-pr 13 def456$" "$1"' _ "$p/.ai/approvals.log"
 rm -f "$p/.ai/approvals.log"
+recm 'duyệt merge PR 322\nduyệt x' def456 >/dev/null; t "a merge line and a plan line in one message record both" bash -c 'grep -q " merge-pr 322 def456$" "$1" && grep -q " .ai/plans/active/x.md " "$1" && [ $(wc -l < "$1") -eq 2 ]' _ "$p/.ai/approvals.log"
+rm -f "$p/.ai/approvals.log"
 out=$(recm "duyệt merge PR 52" ""); t "a merge approval gh cannot read records nothing and says so" bash -c '[ ! -s "$2" ] && grep -q "could not read PR #52" <<<"$1"' _ "$out" "$p/.ai/approvals.log"
 # The lodestar-harness source repo has no .claude/hooks/ library: merge approvals only.
 q=$tmp/apprsrc; mkdir -p "$q"
@@ -1817,6 +1819,9 @@ case "$*" in
   *actions/jobs/*) printf '%s
 ' "$FAKE_FAILSTEP" ;;
   "run rerun"*) echo "$*" > "$FAKE_DIR/rerun" ;;
+  "run list"*) # $FAKE_RUNS, already as "<status> <conclusion> <name>" lines; later calls $FAKE_RUNS2 if set.
+    if [ -f "$FAKE_DIR/runlisted" ] && [ -n "${FAKE_RUNS2+x}" ]; then printf '%b\n' "$FAKE_RUNS2"; else printf '%b\n' "$FAKE_RUNS"; fi
+    : > "$FAKE_DIR/runlisted" ;;
   *pulls/*/commits*)
     q=; while [ $# -gt 0 ]; do case $1 in -q|--jq) q=$2; shift ;; esac; shift; done
     j=$(jq -cn --arg c "${FAKE_COMMITS-aaaaaaa0000000000000000000000000000000000}" --arg ntr "${FAKE_NTR-}" \
@@ -1842,6 +1847,7 @@ case "$*" in
   "pr comment"*) [ "$FAKE_COMMENT" = ERR ] && exit 1
     { echo "$*"; [ -f "$FAKE_DIR/merged" ] && echo AFTER-MERGE; } > "$FAKE_DIR/comment" ;;
   "pr checks"*) : > "$FAKE_DIR/checked"
+    [ "$FAKE_CHECKS" = 403 ] && { echo "GraphQL: Resource not accessible by personal access token (statusCheckRollup)"; exit 1; }
     [ "$FAKE_CHECKS" = none ] && { echo "no checks reported on the 'x' branch"; exit 1; }
     [ -f "$FAKE_DIR/rerun" ] && { echo "verify pass"; exit "${FAKE_CHECKS2:-0}"; }
     echo "verify pass"; exit "${FAKE_CHECKS:-0}" ;;
@@ -1872,7 +1878,7 @@ chmod +x "$tmp/ghpr/gh"
 m=$tmp/gm; mkdir -p "$m"; git -C "$m" init -q -b main
 # mp ARGS GH: run merge-pr.sh. 0: merged; 1: refused and gh pr merge never
 # ran; 9: anything else (a crash, or a merge despite a refusal).
-mp() { rm -f "$tmp/merged" "$tmp/checked"; (cd "$m" && FAKE_DIR=$tmp FAKE_GH=$2 LODESTAR_CHECKS_RETRY=0 PATH="$tmp/ghpr:$PATH" CLAUDE_PROJECT_DIR=$m \
+mp() { rm -f "$tmp/merged" "$tmp/checked" "$tmp/runlisted"; (cd "$m" && FAKE_DIR=$tmp FAKE_GH=$2 LODESTAR_CHECKS_RETRY=0 PATH="$tmp/ghpr:$PATH" CLAUDE_PROJECT_DIR=$m \
   bash "$here/agents/claude/hooks/merge-pr.sh" $1 >/dev/null 2>&1); local rc=$?
   [ $rc = 0 ] && [ -f "$tmp/merged" ] && return 0; [ $rc = 1 ] && [ ! -f "$tmp/merged" ] && return 1; return 9; }
 git -C "$m" checkout -q -b fix/m; git -C "$m" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
@@ -1904,6 +1910,10 @@ t "merge-pr re-runs nothing when another step failed too" bash -c '[ $1 = 1 ] &&
 rm -f "$tmp/rerun"
 out=$(cd "$m" && FAKE_DIR=$tmp FAKE_GH=$pr7 FAKE_CHECKS=1 LODESTAR_CHECKS_RETRY=0 PATH="$tmp/ghpr:$PATH" CLAUDE_PROJECT_DIR=$m bash "$here/agents/claude/hooks/merge-pr.sh" 7 2>&1)
 t "merge-pr on a red CI names the local checks for a CI that cannot run" bash -c 'grep -q "PR_NUMBER=7 .*ci-checks.sh origin/main" <<<"$1" && grep -q "only the owner merges" <<<"$1"' _ "$out"
+# A fine-grained token cannot read check runs: merge-pr waits on Actions runs.
+FAKE_CHECKS=403 FAKE_RUNS='in_progress  verify' FAKE_RUNS2='completed success verify\ncompleted skipped docs' mp 7 "$pr7"; t "merge-pr: no Checks permission, green Actions runs merge" [ $? = 0 ]
+FAKE_CHECKS=403 FAKE_RUNS='completed success verify\ncompleted failure lint' mp 7 "$pr7"; t "merge-pr: no Checks permission, a red Actions run does not merge" [ $? = 1 ]
+FAKE_CHECKS=403 FAKE_RUNS='' mp 7 "$pr7"; t "merge-pr: no Checks permission and no Actions run does not merge" [ $? = 1 ]
 FAKE_BODY='' mp 7 "$pr7"; t "merge-pr refuses a PR with no text" [ $? = 1 ]
 FAKE_BODY='Lodestar route: bugfix' mp 7 "$pr7"; t "merge-pr refuses a route line that names no Lodestar workflow" [ $? = 1 ]
 FAKE_BODY='Lodestar route: BUILD_REVIEW risk=low\n- Independent review: no findings' mp 7 "$pr7"; t "merge-pr refuses BUILD_REVIEW without a 'Lodestar review:' line" [ $? = 1 ]
