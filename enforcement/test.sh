@@ -1916,6 +1916,7 @@ t "merge-pr on a red CI names the local checks for a CI that cannot run" bash -c
 FAKE_CHECKS=403 FAKE_RUNS='in_progress  verify' FAKE_RUNS2='completed success verify\ncompleted skipped docs' mp 7 "$pr7"; t "merge-pr: no Checks permission, green Actions runs merge" [ $? = 0 ]
 FAKE_CHECKS=403 FAKE_RUNS='completed success verify\ncompleted failure lint' mp 7 "$pr7"; t "merge-pr: no Checks permission, a red Actions run does not merge" [ $? = 1 ]
 FAKE_CHECKS=403 FAKE_RUNS='' mp 7 "$pr7"; t "merge-pr: no Checks permission and no Actions run does not merge" [ $? = 1 ]
+FAKE_CHECKS=403 FAKE_RUNS='completed success verify\nstale  lint' mp 7 "$pr7"; t "merge-pr: no Checks permission, an unknown run status does not merge" [ $? = 1 ]
 FAKE_BODY='' mp 7 "$pr7"; t "merge-pr refuses a PR with no text" [ $? = 1 ]
 FAKE_BODY='Lodestar route: bugfix' mp 7 "$pr7"; t "merge-pr refuses a route line that names no Lodestar workflow" [ $? = 1 ]
 FAKE_BODY='Lodestar route: BUILD_REVIEW risk=low\n- Independent review: no findings' mp 7 "$pr7"; t "merge-pr refuses BUILD_REVIEW without a 'Lodestar review:' line" [ $? = 1 ]
