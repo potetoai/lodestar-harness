@@ -108,8 +108,10 @@ files=$(jq -r '.[] |
 # A PR that updates this script (a Lodestar upgrade) is checked by the old
 # copy; when the new one fixes a refusal, say how to run it.
 if [ "$cross" != true ] && grep -qE $'\t\\.claude/hooks/(merge-pr|lodestar-lib)\\.sh$' <<<"$files" && [ "$(git branch --show-current)" != "$h" ]; then
+  # The hint is fixed now: $h is reused later (plan criteria hash).
+  printf -v oldcopy 'PR #%s updates merge-pr.sh and this run used the old copy. If the PR'"'"'s copy fixes this refusal, run it from the PR branch: git switch %q && bash .claude/hooks/merge-pr.sh %s' "$n" "$h" "$n"
   die() { printf 'merge-pr: %s\n' "$1" >&2; [ -n "${2:-}" ] && printf '%s\n' "$2" >&2
-    printf '%s\n' "PR #$n updates merge-pr.sh and this run used the old copy. If the PR's copy fixes this refusal, run it from the PR branch: git switch $h && bash .claude/hooks/merge-pr.sh $n" >&2; exit 1; }
+    printf '%s\n' "$oldcopy" >&2; exit 1; }
 fi
 
 gherr=$(mktemp) || die "cannot make a temp file."; trap 'rm -f "$gherr"' EXIT
@@ -344,11 +346,12 @@ if [ $rc != 0 ] && rjobs=$(pr_text_jobs); then
   echo "merge-pr: CI failed only at 'PR checks', likely on PR text fixed after it ran; re-running that job once..."
   for id in $rjobs; do gh run rerun --job "$id" >/dev/null 2>&1 || echo "merge-pr: could not re-run job $id." >&2; done
   # Wait until GitHub lists the job as pending again (gh pr checks exits 8;
-  # a run not completed), so the wait below does not return the old failure.
+  # no Actions run still completed red), so the wait below does not return
+  # the old failure.
   for try in 1 2 3 4 5 6; do
     sleep "${LODESTAR_CHECKS_RETRY:-10}"
     if [ -n "$viaruns" ]; then
-      gh run list --commit "$oid" --limit 100 --json status -q '.[].status' 2>/dev/null | tr -d '\r' | grep -qvx completed && break
+      gh run list --commit "$oid" --limit 100 --json status,conclusion -q '.[] | "\(.status) \(.conclusion)"' 2>/dev/null | tr -d '\r' | grep -qx 'completed failure' || break
     else
       gh pr checks "$n" >/dev/null 2>&1; [ $? = 8 ] && break
     fi
