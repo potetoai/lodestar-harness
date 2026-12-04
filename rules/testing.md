@@ -154,7 +154,9 @@ automatically; when unsure, select it.
    approval with a hash of the criteria in `.ai/approvals.log`; the agent
    never writes that file. Only a line that starts with the approval word
    counts ("để mình duyệt" does not; answers to other questions may come in
-   earlier lines; a quoted or code-block line does not count), and only one
+   earlier lines; a quoted or code-block line does not count; a
+   "duyệt merge PR <n>" line and a plan's approval line in one message both
+   count), and only one
    the owner types: an answer
    picked in a question box (AskUserQuestion) is not recorded, so never ask
    for approval that way. With several plans waiting, the owner

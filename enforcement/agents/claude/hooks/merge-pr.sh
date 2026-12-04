@@ -25,6 +25,8 @@
 # 3. Waits for CI (gh pr checks --watch); merges only when it exits 0. When
 #    GitHub did not start the jobs (no Actions minutes, billing), it marks CI
 #    off, so every Stop runs the full 'make verify'; a green CI clears it.
+#    A token that cannot read check runs (fine-grained) waits on the head's
+#    GitHub Actions runs instead.
 #    When the only failure is the "PR checks" step (PR text fixed with
 #    'gh pr edit' after CI ran; an edit starts no run), it re-runs that job once.
 # 4. Merges with --match-head-commit <the head checked above>, so GitHub
@@ -277,6 +279,33 @@ for try in 1 2 3 4 5 6; do
   grep -qi 'no checks reported' <<<"$out" || break
   [ $try = 6 ] || sleep "${LODESTAR_CHECKS_RETRY:-10}"
 done
+# A fine-grained token has no Checks permission, so 'gh pr checks' fails with
+# "Resource not accessible". Then read CI from the head's GitHub Actions runs
+# (Actions: read): wait until each is completed; green when each succeeded or
+# was skipped. Checks from outside Actions are not seen this way.
+actions_wait() {
+  local runs try=0
+  while :; do
+    runs=$(gh run list --commit "$oid" --limit 100 --json status,conclusion,name \
+      -q '.[] | "\(.status) \(.conclusion) \(.name)"' 2>&1) || { echo "$runs"; return 1; }
+    # Only run lines: a gh warning on stderr ("warning: ...") must not read as
+    # a run still going. A status this does not know is red, not skipped.
+    runs=$(tr -d '\r' <<<"$runs" | grep -E '^[a-z_]+ ')
+    if [ -n "$runs" ] && grep -qvE '^(requested|queued|waiting|pending|in_progress|completed) ' <<<"$runs"; then
+      echo "$runs"; echo "a GitHub Actions run has a status this script does not know"; return 1
+    elif [ -z "$runs" ]; then
+      try=$((try + 1)); [ $try -ge 6 ] && { echo "no GitHub Actions runs found for $oid"; return 1; }
+    elif ! grep -qv '^completed ' <<<"$runs"; then
+      echo "$runs"
+      ! grep -qvE '^completed (success|skipped|neutral) ' <<<"$runs"; return
+    fi
+    sleep "${LODESTAR_CHECKS_RETRY:-15}"
+  done
+}
+if [ $rc != 0 ] && grep -qi 'not accessible' <<<"$out"; then
+  echo "merge-pr: this token cannot read check runs (a fine-grained token has no Checks permission); reading CI from GitHub Actions runs instead..."
+  out=$(actions_wait); rc=$?
+fi
 # PR text fixed after CI ran: 'gh pr edit' starts no run, so the "PR checks"
 # step failed on the old text. The text passed the same check above; when
 # that step is the only failure of each red job, re-run those jobs once.
