@@ -6,7 +6,7 @@ set -uo pipefail
 # it on every push. LODESTAR_LOCAL_TEST=1 runs it here anyway.
 case "$(uname -s)" in MSYS*|MINGW*)
   if [ "${LODESTAR_LOCAL_TEST:-}" != 1 ]; then
-    echo "test.sh: not run on Windows Git Bash (over an hour here). Push and let CI run it; LODESTAR_LOCAL_TEST=1 runs it here anyway." >&2
+    echo "test.sh: not run on Windows Git Bash (over an hour here). Push and let CI run it. Only when GitHub Actions minutes run out: LODESTAR_LOCAL_TEST=1 runs it here." >&2
     exit 2
   fi ;;
 esac

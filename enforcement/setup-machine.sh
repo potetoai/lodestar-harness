@@ -201,7 +201,7 @@ done
 # test.sh refuses Windows Git Bash (over an hour there) unless LODESTAR_LOCAL_TEST=1.
 if [ $selftest = 1 ]; then
   if [[ $(uname -s) =~ ^(MSYS|MINGW) ]] && [ "${LODESTAR_LOCAL_TEST:-}" != 1 ]; then
-    warn "self-test skipped on Windows (over an hour here): CI runs it on every push; LODESTAR_LOCAL_TEST=1 runs it here."
+    warn "self-test skipped on Windows (over an hour here): CI runs it on every push (LODESTAR_LOCAL_TEST=1 runs it here, only when GitHub Actions minutes run out)."
   elif command -v make >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     echo "   running the self-test (1-2 minutes on Linux, over an hour on Windows)..."
     out=$(bash "$here/test.sh" 2>/dev/null); n=$(grep -c '^PASS' <<<"$out")
