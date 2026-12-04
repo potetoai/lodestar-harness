@@ -1839,10 +1839,13 @@ case "$*" in
     [ "$v" = ERR ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
     printf '%b\n' "$v" ;;
   *check-runs/*/annotations*) printf '%s\n' "$FAKE_ANNOT" ;;
-  *commits/*/check-runs*) [ -n "$FAKE_ANNOT$FAKE_FAILSTEP" ] && echo 99 ;;
+  *commits/*/check-runs*) [ "$FAKE_CHECKS" = 403 ] && { echo "gh: Resource not accessible by personal access token (HTTP 403)" >&2; exit 1; }
+    [ -n "$FAKE_ANNOT$FAKE_FAILSTEP" ] && echo 99 ;;
+  *actions/runs/*/jobs*) [ -n "$FAKE_FAILSTEP" ] && echo 99 ;;
   *actions/jobs/*) printf '%s
 ' "$FAKE_FAILSTEP" ;;
   "run rerun"*) echo "$*" > "$FAKE_DIR/rerun" ;;
+  "run list"*databaseId*) [ -n "$FAKE_FAILSTEP" ] && echo 55 ;;
   "run list"*) # $FAKE_RUNS, already as "<status> <conclusion> <name>" lines; later calls $FAKE_RUNS2 if set.
     if [ -f "$FAKE_DIR/runlisted" ] && [ -n "${FAKE_RUNS2+x}" ]; then printf '%b\n' "$FAKE_RUNS2"; else printf '%b\n' "$FAKE_RUNS"; fi
     : > "$FAKE_DIR/runlisted" ;;
@@ -1939,6 +1942,16 @@ FAKE_CHECKS=403 FAKE_RUNS='in_progress  verify' FAKE_RUNS2='completed success ve
 FAKE_CHECKS=403 FAKE_RUNS='completed success verify\ncompleted failure lint' mp 7 "$pr7"; t "merge-pr: no Checks permission, a red Actions run does not merge" [ $? = 1 ]
 FAKE_CHECKS=403 FAKE_RUNS='' mp 7 "$pr7"; t "merge-pr: no Checks permission and no Actions run does not merge" [ $? = 1 ]
 FAKE_CHECKS=403 FAKE_RUNS='completed success verify\nstale  lint' mp 7 "$pr7"; t "merge-pr: no Checks permission, an unknown run status does not merge" [ $? = 1 ]
+rm -f "$tmp/rerun"; FAKE_CHECKS=403 FAKE_FAILSTEP="PR checks" FAKE_RUNS='completed failure verify' FAKE_RUNS2='completed success verify' mp 7 "$pr7"
+t "merge-pr: no Checks permission, a job red only at 'PR checks' is re-run, then merges" bash -c '[ $1 = 0 ] && grep -q "run rerun --job 99" "$2"' _ $? "$tmp/rerun"
+rm -f "$tmp/rerun"; FAKE_CHECKS=403 FAKE_FAILSTEP="PR checks" FAKE_RUNS='completed failure verify' FAKE_RUNS2='completed failure verify' mp 7 "$pr7"; t "merge-pr: no Checks permission, still red after the re-run is refused" [ $? = 1 ]
+rm -f "$tmp/rerun"
+# A PR that updates merge-pr.sh, run from another branch: a refusal says how
+# to run the PR's copy; from the PR's own branch it does not.
+out=$(cd "$m" && FAKE_DIR=$tmp FAKE_GH='7 fix/up aaaaaaa false main 0000000\n.claude/hooks/merge-pr.sh' FAKE_CHECKS=1 LODESTAR_CHECKS_RETRY=0 PATH="$tmp/ghpr:$PATH" CLAUDE_PROJECT_DIR=$m bash "$here/agents/claude/hooks/merge-pr.sh" 7 2>&1)
+t "merge-pr: a refused PR that updates merge-pr.sh names the PR's copy" grep -q "git switch fix/up && bash .claude/hooks/merge-pr.sh 7" <<<"$out"
+out=$(cd "$m" && FAKE_DIR=$tmp FAKE_GH='7 fix/m aaaaaaa false main 0000000\n.claude/hooks/merge-pr.sh' FAKE_CHECKS=1 LODESTAR_CHECKS_RETRY=0 PATH="$tmp/ghpr:$PATH" CLAUDE_PROJECT_DIR=$m bash "$here/agents/claude/hooks/merge-pr.sh" 7 2>&1)
+t "merge-pr: run from the PR's branch, no hint about the old copy" bash -c '! grep -q "used the old copy" <<<"$1" && grep -q "merge-pr:" <<<"$1"' _ "$out"
 FAKE_BODY='' mp 7 "$pr7"; t "merge-pr refuses a PR with no text" [ $? = 1 ]
 FAKE_BODY='Lodestar route: bugfix' mp 7 "$pr7"; t "merge-pr refuses a route line that names no Lodestar workflow" [ $? = 1 ]
 FAKE_BODY='Lodestar route: BUILD_REVIEW risk=low\n- Independent review: no findings' mp 7 "$pr7"; t "merge-pr refuses BUILD_REVIEW without a 'Lodestar review:' line" [ $? = 1 ]

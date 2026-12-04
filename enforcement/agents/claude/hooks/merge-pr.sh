@@ -28,7 +28,9 @@
 #    A token that cannot read check runs (fine-grained) waits on the head's
 #    GitHub Actions runs instead.
 #    When the only failure is the "PR checks" step (PR text fixed with
-#    'gh pr edit' after CI ran; an edit starts no run), it re-runs that job once.
+#    'gh pr edit' after CI ran; an edit starts no run), it re-runs that job
+#    once, on either path. A PR that updates merge-pr.sh is checked by this
+#    (old) copy; a refusal then says how to run the PR's copy.
 # 4. Merges with --match-head-commit <the head checked above>, so GitHub
 #    refuses a head pushed after the checks.
 # 5. With --delete-branch, the approval lines not yet committed are set
@@ -103,6 +105,14 @@ files=$(jq -r '.[] |
    then "grown" elif (.status // "") == "" then "changed" else .status end) + "\t" + .filename,
   (.previous_filename // empty | "removed\t" + .)' <<<"$raw" 2>/dev/null | tr -d '\r')
 [ -n "$files" ] || die "gh gave no files for PR #$n." "$cant"
+# A PR that updates this script (a Lodestar upgrade) is checked by the old
+# copy; when the new one fixes a refusal, say how to run it.
+if [ "$cross" != true ] && grep -qE $'\t\\.claude/hooks/(merge-pr|lodestar-lib)\\.sh$' <<<"$files" && [ "$(git branch --show-current)" != "$h" ]; then
+  # The hint is fixed now: $h is reused later (plan criteria hash).
+  printf -v oldcopy 'PR #%s updates merge-pr.sh and this run used the old copy. If the PR'"'"'s copy fixes this refusal, run it from the PR branch: git switch %q && bash .claude/hooks/merge-pr.sh %s' "$n" "$h" "$n"
+  die() { printf 'merge-pr: %s\n' "$1" >&2; [ -n "${2:-}" ] && printf '%s\n' "$2" >&2
+    printf '%s\n' "$oldcopy" >&2; exit 1; }
+fi
 
 gherr=$(mktemp) || die "cannot make a temp file."; trap 'rm -f "$gherr"' EXIT
 # ghf PATH REF: the file at REF on GitHub into $got; status 1 when it does not
@@ -302,17 +312,30 @@ actions_wait() {
     sleep "${LODESTAR_CHECKS_RETRY:-15}"
   done
 }
+viaruns=
 if [ $rc != 0 ] && grep -qi 'not accessible' <<<"$out"; then
   echo "merge-pr: this token cannot read check runs (a fine-grained token has no Checks permission); reading CI from GitHub Actions runs instead..."
-  out=$(actions_wait); rc=$?
+  viaruns=1; out=$(actions_wait); rc=$?
 fi
 # PR text fixed after CI ran: 'gh pr edit' starts no run, so the "PR checks"
 # step failed on the old text. The text passed the same check above; when
 # that step is the only failure of each red job, re-run those jobs once.
+# Red jobs come from the check runs, or from the Actions runs without Checks
+# read (a job's id is its check run's id).
+red_jobs() {
+  local rid
+  if [ -z "$viaruns" ]; then
+    gh api "repos/{owner}/{repo}/commits/$oid/check-runs" -q '.check_runs[] | select(.conclusion == "failure") | .id' 2>/dev/null
+  else
+    for rid in $(gh run list --commit "$oid" --limit 100 --json databaseId,conclusion \
+        -q '.[] | select(.conclusion == "failure") | .databaseId' 2>/dev/null | tr -d '\r'); do
+      gh api "repos/{owner}/{repo}/actions/runs/$rid/jobs" -q '.jobs[] | select(.conclusion == "failure") | .id' 2>/dev/null
+    done
+  fi | tr -d '\r'
+}
 pr_text_jobs() {
   local id st ids=
-  for id in $(gh api "repos/{owner}/{repo}/commits/$oid/check-runs" \
-      -q '.check_runs[] | select(.conclusion == "failure") | .id' 2>/dev/null | tr -d '\r'); do
+  for id in $(red_jobs); do
     st=$(gh api "repos/{owner}/{repo}/actions/jobs/$id" -q '[.steps[]? | select(.conclusion == "failure") | .name] | join(",")' 2>/dev/null | tr -d '\r')
     [ "$st" = "PR checks" ] || return 1
     ids+=" $id"
@@ -322,12 +345,19 @@ pr_text_jobs() {
 if [ $rc != 0 ] && rjobs=$(pr_text_jobs); then
   echo "merge-pr: CI failed only at 'PR checks', likely on PR text fixed after it ran; re-running that job once..."
   for id in $rjobs; do gh run rerun --job "$id" >/dev/null 2>&1 || echo "merge-pr: could not re-run job $id." >&2; done
-  # Wait until GitHub lists the job as pending again (gh pr checks exits 8),
-  # so the watch below does not return the old failure.
+  # Wait until GitHub lists the job as pending again (gh pr checks exits 8;
+  # no Actions run still completed red), so the wait below does not return
+  # the old failure.
   for try in 1 2 3 4 5 6; do
-    sleep "${LODESTAR_CHECKS_RETRY:-10}"; gh pr checks "$n" >/dev/null 2>&1; [ $? = 8 ] && break
+    sleep "${LODESTAR_CHECKS_RETRY:-10}"
+    if [ -n "$viaruns" ]; then
+      gh run list --commit "$oid" --limit 100 --json status,conclusion -q '.[] | "\(.status) \(.conclusion)"' 2>/dev/null | tr -d '\r' | grep -qx 'completed failure' || break
+    else
+      gh pr checks "$n" >/dev/null 2>&1; [ $? = 8 ] && break
+    fi
   done
-  out=$(gh pr checks "$n" --watch --interval 15 2>&1); rc=$?
+  if [ -n "$viaruns" ]; then out=$(actions_wait); rc=$?
+  else out=$(gh pr checks "$n" --watch --interval 15 2>&1); rc=$?; fi
 fi
 # CI-off mark (verify-before-stop.sh): while GitHub refuses to start the jobs
 # (no Actions minutes, spending limit, billing), every Stop runs the full
