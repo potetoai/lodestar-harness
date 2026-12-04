@@ -1790,7 +1790,7 @@ t "doctor C2 warns when the gh token cannot read check runs" grep -q "C2  gh tok
 mkdir -p "$tmp/fakeuname"; printf '#!/bin/sh
 echo MINGW64_NT-10.0
 ' > "$tmp/fakeuname/uname"; chmod +x "$tmp/fakeuname/uname"
-out=$(PATH="$tmp/fakeuname:$PATH" bash "$here/test.sh" 2>&1); rc=$?
+out=$(env -u LODESTAR_LOCAL_TEST PATH="$tmp/fakeuname:$PATH" bash "$here/test.sh" 2>&1); rc=$?
 t "test.sh refuses Windows Git Bash and says to push for CI" bash -c '[ "$1" = 2 ] && grep -q "let CI run it" <<<"$2"' _ "$rc" "$out"
 
 # 21c. merge-pr.sh: the one way to merge. Fake gh: $FAKE_GH is "<n> <branch>
