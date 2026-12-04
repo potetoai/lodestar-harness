@@ -21,11 +21,13 @@ now=$(date -u +%FT%TZ)
 
 sweep() {   # $1 = project folder, $2 = since; prints "finding<TAB>#n" lines
   local prs runs
-  prs=$(cd "$1" && "$to" 10 gh pr list --state all --limit 100 --json number,state,body,mergedAt,closedAt,updatedAt,author,statusCheckRollup) || return 1
-  runs=$(cd "$1" && "$to" 10 gh run list --branch main --limit 20 --json conclusion,createdAt,workflowName) || return 1
+  # Checks come from Actions runs, not statusCheckRollup: a fine-grained token
+  # without Checks read fails the whole PR list on that field.
+  prs=$(cd "$1" && "$to" 10 gh pr list --state all --limit 100 --json number,state,body,mergedAt,closedAt,updatedAt,author,headRefOid) || return 1
+  runs=$(cd "$1" && "$to" 10 gh run list --limit 200 --json conclusion,createdAt,workflowName,headBranch,headSha) || return 1
   jq -r --arg since "$2" '
     def bad: ascii_upcase | IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE");
-    .[] | select(.author.login // "" | test("\\[bot\\]$|^app/") | not)
+    input as $runs | .[] | select(.author.login // "" | test("\\[bot\\]$|^app/") | not)
     | ((.body // "") | gsub("\r"; "") | split("\n")) as $lines
     | ([$lines[] | capture("^Lodestar route: (?<wf>SIMPLE|BUILD_REVIEW|INDEPENDENT_COMPARE|COMPLEX|PROTOTYPE|ONBOARDING|MAINTENANCE) risk=(low|medium|high|critical)")] | last) as $route
     | ([$lines[] | select(test("^Lodestar review: \\S"))] | length > 0) as $reviewed
@@ -34,10 +36,11 @@ sweep() {   # $1 = project folder, $2 = since; prints "finding<TAB>#n" lines
         elif ($route.wf | IN("BUILD_REVIEW", "INDEPENDENT_COMPARE", "COMPLEX")) and ($reviewed | not) then "merged as \($route.wf) with no review line\t#\(.number)"
         else empty end
       elif .state == "CLOSED" and .closedAt > $since then "closed without merge (did the owner reject it?)\t#\(.number)"
-      elif .state == "OPEN" and .updatedAt > $since and ([.statusCheckRollup[]? | (.conclusion // .state // "") | bad] | any) then "open, with failing checks\t#\(.number)"
-      else empty end' <<<"$prs" || return 1
+      elif .state == "OPEN" and .updatedAt > $since and (.headRefOid as $h | [$runs[] | select(.headSha == $h)]
+        | group_by(.workflowName) | map(max_by(.createdAt) | .conclusion // "" | bad) | any) then "open, with failing checks\t#\(.number)"
+      else empty end' < <(printf '%s\n' "$prs" "$runs") || return 1   # runs via stdin: too long for an argument
   # Each workflow's newest run on main since the last sweep, if it failed.
-  jq -r --arg since "$2" '[.[] | select(.createdAt > $since)] | group_by(.workflowName)[] | max_by(.createdAt)
+  jq -r --arg since "$2" '[.[] | select(.headBranch == "main" and .createdAt > $since)] | group_by(.workflowName)[] | max_by(.createdAt)
     | select((.conclusion // "") | ascii_downcase | IN("failure", "timed_out", "startup_failure"))
     | "CI \(.workflowName) failed on main\t"' <<<"$runs"
 }
