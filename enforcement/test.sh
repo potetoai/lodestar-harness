@@ -536,7 +536,7 @@ t "global hook stops listing reports marked seen (CRLF seen file too)" bash -c '
 # Daily GitHub sweep, with a fake gh that prints canned JSON (fails in folders matching FAKE_GH_FAIL).
 fk=$tmp/fakegh; mkdir -p "$fk"
 printf '#!/bin/sh\n[ -n "$FAKE_GH_FAIL" ] && pwd | grep -q "$FAKE_GH_FAIL" && exit 1\ncat "%s/$1.json"\n' "$fk" > "$fk/gh"; chmod +x "$fk/gh"
-pr() { printf '{"number":%s,"state":"%s","body":"%s","mergedAt":"%s","closedAt":"%s","updatedAt":"%s","author":%s,"statusCheckRollup":[%s]}' "$@"; }
+pr() { printf '{"number":%s,"state":"%s","body":"%s","mergedAt":"%s","closedAt":"%s","updatedAt":"%s","author":%s,"headRefOid":"%s"}' "$@"; }
 new=2026-05-01T00:00:00Z old=2025-01-01T00:00:00Z me='{"login":"me"}'
 echo "[$(pr 9 MERGED 'no line' $new $new $new "$me" ''),
 $(pr 8 MERGED 'Lodestar route: BUILD_REVIEW risk=low' $new $new $new "$me" ''),
@@ -544,12 +544,17 @@ $(pr 7 MERGED 'Lodestar route: BUILD_REVIEW risk=low\r\nLodestar review: pass, r
 $(pr 6 MERGED 'Lodestar route: SIMPLE risk=low' $new $new $new "$me" ''),
 $(pr 5 MERGED 'no line' $old $old $old "$me" ''),
 $(pr 4 CLOSED x '' $new $new null ''),
-$(pr 3 OPEN x '' '' $new "$me" '{"conclusion":"SUCCESS"},{"conclusion":"FAILURE"}'),
-$(pr 2 OPEN x '' '' $new "$me" '{"conclusion":"SUCCESS"},{"conclusion":"","status":"IN_PROGRESS"}'),
-$(pr 10 OPEN x '' '' $new "$me" '{"state":"FAILURE"}'),
+$(pr 3 OPEN x '' '' $new "$me" sha3),
+$(pr 2 OPEN x '' '' $new "$me" sha2),
+$(pr 10 OPEN x '' '' $new "$me" sha10),
 $(pr 1 MERGED 'no line' $new $new $new '{"login":"app/dependabot"}' '')]" > "$fk/pr.json"
-echo '[{"conclusion":"failure","createdAt":"'$new'","workflowName":"CI"},{"conclusion":"success","createdAt":"'$new'","workflowName":"Lint"},
-{"conclusion":"failure","createdAt":"2026-04-01T00:00:00Z","workflowName":"Lint"}]' > "$fk/run.json"
+# Runs: main (CI red, Lint green again); PR 3 one red workflow; PR 2 red then
+# re-run in progress; PR 10 cancelled; a red run on another sha.
+r() { printf '{"conclusion":"%s","createdAt":"%s","workflowName":"%s","headBranch":"%s","headSha":"%s"}' "$@"; }
+echo "[$(r failure $new CI main m1),$(r success $new Lint main m1),$(r failure 2026-04-01T00:00:00Z Lint main m0),
+$(r success $new CI b3 sha3),$(r failure $new Lint b3 sha3),
+$(r failure 2026-04-01T00:00:00Z CI b2 sha2),$(r '' $new CI b2 sha2),
+$(r cancelled $new CI b10 sha10),$(r failure $new CI b2 old2)]" > "$fk/run.json"
 sweep() { PATH="$fk:$PATH" CLAUDE_PROJECT_DIR=$tmp/self bash "$g" </dev/null; }
 pself=$(cd "$tmp/self" && { pwd -W 2>/dev/null || pwd; }); echo "$pself" >> "$LODESTAR_INBOX/projects.txt"
 ppy=$(tr -d '\r' < "$LODESTAR_INBOX/projects.txt" | grep '/py$' | head -n1)
