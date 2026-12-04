@@ -145,3 +145,7 @@ installed with LF line endings, also from a CRLF checkout of this repo.
 bash enforcement/test.sh
 bash scripts/check-links.sh
 ```
+
+On Windows Git Bash `test.sh` refuses to run (over an hour there): push and
+let CI run it. Set `LODESTAR_LOCAL_TEST=1` to run it here only when GitHub
+Actions minutes run out.
