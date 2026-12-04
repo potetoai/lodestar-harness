@@ -198,9 +198,12 @@ for d in "${codex_homes[@]}"; do
 done
 
 # 5. Self-test: proves hooks, bootstrap and doctor work on this machine.
+# test.sh refuses Windows Git Bash (over an hour there) unless LODESTAR_LOCAL_TEST=1.
 if [ $selftest = 1 ]; then
-  if command -v make >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-    echo "   running the self-test (1-2 minutes on Linux, up to ~20 on Windows)..."
+  if [[ $(uname -s) =~ ^(MSYS|MINGW) ]] && [ "${LODESTAR_LOCAL_TEST:-}" != 1 ]; then
+    warn "self-test skipped on Windows (over an hour here): CI runs it on every push; LODESTAR_LOCAL_TEST=1 runs it here."
+  elif command -v make >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    echo "   running the self-test (1-2 minutes on Linux, over an hour on Windows)..."
     out=$(bash "$here/test.sh" 2>/dev/null); n=$(grep -c '^PASS' <<<"$out")
     if grep -q 'All tests passed' <<<"$out"; then ok "self-test: $n checks passed"
     else bad "self-test failed: $(grep '^FAIL' <<<"$out" | head -n3 | tr '\n' ' ')"; fi

@@ -2,6 +2,14 @@
 # Self-test for bootstrap.sh, doctor.sh and the Claude hooks.
 # Runs in a temp dir, needs no network. Usage: bash enforcement/test.sh
 set -uo pipefail
+# On Windows Git Bash the full run takes over an hour; CI (Linux, macOS) runs
+# it on every push. LODESTAR_LOCAL_TEST=1 runs it here anyway.
+case "$(uname -s)" in MSYS*|MINGW*)
+  if [ "${LODESTAR_LOCAL_TEST:-}" != 1 ]; then
+    echo "test.sh: not run on Windows Git Bash (over an hour here). Push and let CI run it; LODESTAR_LOCAL_TEST=1 runs it here anyway." >&2
+    exit 2
+  fi ;;
+esac
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 # setup-machine.sh writes the Windows user PATH. Every run here gets a scratch
@@ -1770,6 +1778,20 @@ git -C "$r" config --unset core.hooksPath
 mkdir -p "$tmp/fakegh"; printf '#!/usr/bin/env bash\necho "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2\nexit 1\n' > "$tmp/fakegh/gh"; chmod +x "$tmp/fakegh/gh"
 out=$(PATH="$tmp/fakegh:$PATH" bash "$here/agents/claude/hooks/doctor.sh" "$tmp/maint" 2>&1)
 t "doctor C1 names the GitHub Free limit" grep -q "C1  main cannot be locked: private repo on GitHub Free" <<<"$out"
+t "doctor C2 stays quiet when gh fails for another reason" bash -c '! grep -q "C2 " <<<"$1"' _ "$out"
+# C2: a fine-grained token without Checks cannot read check runs.
+mkdir -p "$tmp/fakegh2"; printf '#!/usr/bin/env bash
+case "$*" in *check-runs*) echo "gh: Resource not accessible by personal access token (HTTP 403)" >&2; exit 1;; esac
+echo true
+' > "$tmp/fakegh2/gh"; chmod +x "$tmp/fakegh2/gh"
+out=$(PATH="$tmp/fakegh2:$PATH" bash "$here/agents/claude/hooks/doctor.sh" "$tmp/maint" 2>&1)
+t "doctor C2 warns when the gh token cannot read check runs" grep -q "C2  gh token cannot read check runs" <<<"$out"
+# test.sh itself refuses Windows Git Bash unless LODESTAR_LOCAL_TEST=1.
+mkdir -p "$tmp/fakeuname"; printf '#!/bin/sh
+echo MINGW64_NT-10.0
+' > "$tmp/fakeuname/uname"; chmod +x "$tmp/fakeuname/uname"
+out=$(PATH="$tmp/fakeuname:$PATH" bash "$here/test.sh" 2>&1); rc=$?
+t "test.sh refuses Windows Git Bash and says to push for CI" bash -c '[ "$1" = 2 ] && grep -q "let CI run it" <<<"$2"' _ "$rc" "$out"
 
 # 21c. merge-pr.sh: the one way to merge. Fake gh: $FAKE_GH is "<n> <branch>
 # <head> <fork> <base branch> <base commit> [state]", then the PR's files,

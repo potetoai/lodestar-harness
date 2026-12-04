@@ -270,6 +270,12 @@ if [ $quiet = 0 ]; then
   else warn C1 "main branch requires PR + checks (else set it on GitHub)"
   fi
 fi
+# C2: a fine-grained gh token without the Checks permission cannot read check
+# runs (HTTP 403); merge-pr.sh then reads CI from GitHub Actions runs only.
+if [ $quiet = 0 ] && command -v gh >/dev/null &&
+    gh api "repos/{owner}/{repo}/commits/HEAD/check-runs" 2>&1 >/dev/null | grep -qi 'not accessible'; then
+  warn C2 "gh token cannot read check runs (fine-grained token without Checks: read). merge-pr.sh falls back to GitHub Actions runs and misses checks from outside Actions; add Checks: read to the token"
+fi
 
 if [ $fails -gt 0 ]; then
   echo "Not ready: $fails required item(s) failed."
