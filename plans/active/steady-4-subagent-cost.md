@@ -116,7 +116,8 @@ Done when: gate S4-1 is met or stopped and the owner has seen the count.
 | 2026-11-13 | none | Plan written; section 2 measured |
 | 2026-11-19 | 0 | Measured A, B and a risk split; H not measured; second rating in section 11 (PR #222) |
 | 2026-11-24 | 1 | Idea I: Router says what "data integrity" means, with a new eval case (#235) |
-| 2026-12-07 | 2 | Gate S4-1 counted, section 12 (this PR); owner to choose close or idea J |
+| 2026-12-07 | 2 | Gate S4-1 counted, section 12 (#253); owner to choose close or idea J |
+| 2026-12-07 | 2 | Idea J read, section 13 (this PR); owner to choose K, L, M or close |
 
 ## 10. Decision log
 
@@ -209,3 +210,38 @@ What the numbers say:
 Next, owner decides: close this plan, or idea J, a read-only look at why A's
 tester runs take 45 calls (test reruns, file reads, fixing its own tests)
 before any change.
+
+## 13. Idea J: why A's tester runs are long (read 2026-12-07)
+
+Source: one-off read of A's 27 tester runs from 2026-11-25 (25 tests-first),
+no model runs. 1,024 API calls, 1,222 tool calls.
+
+| Tool calls | Share |
+|---|---|
+| File reads (Read, `sed -n`, `cat`, `grep`) | about 58% |
+| Edits (Edit or Write; a quarter through `python` or `sed -i` in Bash) | about 25% |
+| Lint and typecheck runs | about 10% |
+| Test runs | about 8% |
+
+What the numbers say:
+
+- Reading, not test reruns, makes the run long. The median run makes 26
+  calls before its first edit: it learns the existing tests, helpers and
+  fixtures of the area, and how tests run (Makefile read in 20 runs,
+  `package.json` 15, vitest config and test-db script 9 and 8).
+- Calls are not batched: 1.2 tool calls per API call. Only 6 of 27 briefs
+  carry the batch line that section 8 of `router/ORCA-INTEGRATION.md`
+  requires; 26 of 27 name the test commands.
+- Edits through Bash skip the lint-after-edit hook, so lint errors show up
+  later in `make lint-file` runs (up to 26 in one run).
+- Fixing its own tests is real but smaller: test and lint runs together are
+  under a fifth of calls, and in tests-first a red run is expected.
+- The tester reads `agents/tester.md` itself in 22 runs; small cost.
+
+Rating:
+
+| # | Idea | Rating |
+|---|---|---|
+| K | Section 8, tester brief: the test files, helpers and fixtures of the area to extend (paths, line ranges), the one-file test, lint and typecheck commands | **Do, owner decides**: targets the 26 calls of reading |
+| L | `agents/tester.md`, Editing: edit through Edit or Write only, never a Bash or Python script (the lint hook and `sensitive-gate.sh` see only those) | **Do, owner decides**: cuts late lint runs; same rule already holds for sensitive files |
+| M | A hook warns when an Agent brief lacks the batch line | **Wait**: try K and L first; a hook for one sentence is heavy |
