@@ -3,6 +3,17 @@
 Version: 1.0
 Scope: All projects using Lodestar-harness
 
+Read only the section the task needs (grep this file for `^#`, then
+read that range); the whole file is about 5k tokens. Sections: 1 Core
+Principle; 2 Test Before Claiming Completion; 3 Test Strategy (levels,
+tests-first mode, sensitive changes, mutation testing); 4 Existing Behavior;
+5 New Functionality; 6 Bug Fixes; 7 Edge Cases; 8 Error Paths; 9 Frontend;
+10 Backend; 11 Database Changes; 12 Integration; 13 End-to-End; 14
+Independence; 15 Determinism; 16 External Services; 17 Test Data; 18 Test
+Failures; 19 Flaky Tests; 20 Coverage; 21 Performance; 22 Architecture
+Changes; 23 Reviewer; 24 QA; 25 Verification Report; 26 Failed Verification;
+27 Verification Loop; 28 Final Rule.
+
 ---
 
 ## Purpose

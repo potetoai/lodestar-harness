@@ -96,7 +96,7 @@ Done when: gate S4-1 is met or stopped and the owner has seen the count.
 | Gate | Measure (source) | Minimum | Check | Stop | Status |
 |---|---|---|---|---|---|
 | S4-0 Start | Critic and reviewer runs made after 2026-11-13 (`scripts/usage-report.py --since 2026-11-14`); `agent-pitfalls.md` phase 5 closed | 40 critic runs and 40 reviewer runs from 2 projects | 2026-11-27 | 2026-12-18 | met 2026-11-19: critic 54, reviewer 61, 4 projects; started early (decision log) |
-| S4-1 Effect | Subagent share of cost and runs per task, 14 days after phase 1 | 100 runs from 2 projects | 14 days after phase 1 | 3 weeks later | waiting (30.2%, 411 runs on 2026-11-13) |
+| S4-1 Effect | Subagent share of cost and runs per task, 14 days after phase 1 | 100 runs from 2 projects | 14 days after phase 1 | 3 weeks later | counted 2026-12-07, one day early (section 12): 33.7%, 1.6 runs per task (30.2%, 1.8 on 2026-11-13; 51% on 2026-11-14 to 11-19) |
 
 ## 7. Open questions
 
@@ -116,6 +116,7 @@ Done when: gate S4-1 is met or stopped and the owner has seen the count.
 | 2026-11-13 | none | Plan written; section 2 measured |
 | 2026-11-19 | 0 | Measured A, B and a risk split; H not measured; second rating in section 11 (PR #222) |
 | 2026-11-24 | 1 | Idea I: Router says what "data integrity" means, with a new eval case (#235) |
+| 2026-12-07 | 2 | Gate S4-1 counted, section 12 (this PR); owner to choose close or idea J |
 
 ## 10. Decision log
 
@@ -182,3 +183,29 @@ Second rating:
 | G | Rerun cost note before a critic rerun | **Wait** (after P5): critic is 1.2 runs per high-risk task in C, so reruns are not the driver now |
 | I | New: say what "data integrity" means in the Router (stored real data lost or corrupted, not whether computed output is correct; correctness gets normal tests) | **Do, owner decides**: it is a Router change, so it goes into the 2026-11-26 `ROUTER.md` eval run already planned. It targets the 65% of runs |
 
+## 12. Phase 2 recount (2026-11-25 to 2026-12-07)
+
+Source: `scripts/usage-report.py --since 2026-11-25` (with `--match` per
+project). 286 sessions, 360 subagent runs, 112.0M weighted units, 33.7% of
+all cost; about 229 routed tasks.
+
+| Role | Runs | Share | Cost per run | Calls | Split |
+|---|---|---|---|---|---|
+| tester | 47 | 30.4% | 742k | 33 | 3/21/49/27 |
+| critic | 134 | 24.2% | 154k | 10 | 8/30/33/29 |
+| reviewer | 126 | 21.2% | 141k | 11 | 10/31/34/25 |
+| builder | 33 | 20.1% | 530k | 39 | 2/24/52/22 |
+
+What the numbers say:
+
+- Idea I worked in project C: 173 runs in 13 days (150 in 5 days before), a
+  BUILD_REVIEW task 1.5M (3.0M before), 20 tester and 6 builder runs.
+- Project A now holds most tester and builder runs (27 and 27). Its tester
+  run takes 45 calls at a median of 876k, peak context 152k, half of it
+  context sent again. Tester and builder runs are about a fifth of A's cost.
+- Critic and reviewer together are about 1.1 runs per task; no repeat pattern.
+- Policy reading stays under 2% of cost (upper bound 1.7%).
+
+Next, owner decides: close this plan, or idea J, a read-only look at why A's
+tester runs take 45 calls (test reruns, file reads, fixing its own tests)
+before any change.

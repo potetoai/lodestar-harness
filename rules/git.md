@@ -3,6 +3,17 @@
 Version: 1.0
 Scope: All projects using Lodestar-harness
 
+Read only the section the task needs (grep this file for `^#`, then
+read that range); the whole file is about 3.5k tokens. Sections: 1 Core
+Principle; 2 Inspect Before Changing; 3 Worktree Isolation; 4 Branch
+Responsibility; 5 Existing Changes; 6 Commit Rules; 7 Commit Timing; 8
+Uncommitted Changes; 9 Diff Review; 10 Generated Files; 11 Secrets; 12 Push,
+PR, and Merge (route and review lines, merge policy); 13 Destructive
+Commands; 14 Rebase; 15 Merge; 16 Merge Conflicts; 17 Multi-Agent
+Integration; 18 Independent Compare; 19 Review Workflow; 20 Do Not Hide
+Changes; 21 Pull / Sync; 22 Final Git Verification; 23 Agent Handoff; 24
+Human Approval.
+
 ---
 
 ## Purpose
