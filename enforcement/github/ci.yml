@@ -6,7 +6,8 @@ name: CI
 # re-run on every merge (the PR already ran the same code): a weekly run checks
 # main when it changed in the last week, which catches two PRs that break each
 # other. A new push to a PR cancels its older run. A PR that changes only
-# Markdown (and the approval log a plan PR carries) skips setup and verify;
+# Markdown (and the approval log a plan PR carries) skips setup and verify,
+# unless a non-Markdown file names a changed .md file (a test that reads it);
 # the scans and PR checks still run.
 on:
   pull_request:
@@ -45,12 +46,22 @@ jobs:
           fetch-depth: 0 # full history, for the secret scan
 
       # SKIP=all: weekly run, main has no commit in the last 7 days and an hour.
-      # SKIP=verify: the PR changes only Markdown files and .ai/approvals.log.
+      # SKIP=verify: the PR changes only Markdown files and .ai/approvals.log,
+      # and no non-Markdown file (Lodestar hooks and CI aside) names a changed
+      # .md path: a test may read it.
       - name: What to run
         run: |
+          changed=""
+          [ "${{ github.event_name }}" = pull_request ] && changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          read_md=""
+          for f in $(printf '%s\n' "$changed" | grep -E '\.md$'); do
+            git grep -qF -e "$f" -- . ':!*.md' ':!.claude/' ':!.codex/' ':!.github/' ':!.gitignore' && read_md="$f" && break
+          done
           if [ "${{ github.event_name }}" = schedule ] && [ -z "$(git log -1 --since='169 hours ago' --format=%H)" ]; then
             echo "SKIP=all" >> "$GITHUB_ENV"; echo "No commit on main in the last 7 days; nothing to check."
-          elif [ "${{ github.event_name }}" = pull_request ] && ! git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qvE '\.md$|^\.ai/approvals\.log$'; then
+          elif [ -n "$read_md" ]; then
+            echo "Only Markdown may have changed, but $read_md is named in a non-Markdown file; verify runs."
+          elif [ "${{ github.event_name }}" = pull_request ] && ! printf '%s\n' "$changed" | grep -qvE '\.md$|^\.ai/approvals\.log$'; then
             echo "SKIP=verify" >> "$GITHUB_ENV"; echo "Only Markdown files (and the approval log) changed; setup and verify skipped."
           fi
 
