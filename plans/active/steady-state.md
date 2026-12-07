@@ -161,7 +161,8 @@ report." The agent routes the phase through the Router as usual.
 | 2026-11-24 | 7 | Phase 4: closed-phase rule in `rules/documentation.md` (PR #238) |
 | 2026-11-29 | 1 | Gates S1-1 and S1-2 met |
 | 2026-12-07 | 4 | Phase 2: gate S4-1 counted, subagents 33.7% of cost (#253) |
-| 2026-12-07 | 4 | Idea J read: A's tester runs are long from reading (58% of calls), not reruns (this PR) |
+| 2026-12-07 | 4 | Idea J read: A's tester runs are long from reading (58% of calls), not reruns (#254) |
+| 2026-12-08 | 4 | Idea K: tester brief carries area tests, helpers, fixtures and commands (this PR) |
 
 ## 9. Decision log
 

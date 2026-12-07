@@ -117,12 +117,14 @@ Done when: gate S4-1 is met or stopped and the owner has seen the count.
 | 2026-11-19 | 0 | Measured A, B and a risk split; H not measured; second rating in section 11 (PR #222) |
 | 2026-11-24 | 1 | Idea I: Router says what "data integrity" means, with a new eval case (#235) |
 | 2026-12-07 | 2 | Gate S4-1 counted, section 12 (#253); owner to choose close or idea J |
-| 2026-12-07 | 2 | Idea J read, section 13 (this PR); owner to choose K, L, M or close |
+| 2026-12-07 | 2 | Idea J read, section 13 (#254); owner to choose K, L, M or close |
+| 2026-12-08 | 2 | Idea K: tester brief, section 8 of ORCA-INTEGRATION and `agents/tester.md` (this PR) |
 
 ## 10. Decision log
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-08 | Do ideas K and L, one PR each; M waits | Owner chose K and L 2026-12-08 |
 | 2026-11-24 | Idea I done: Router Risk section, "data integrity" = stored real data lost or corrupted; correct computed output gets normal tests | Owner approved 2026-11-19; it rode the Router eval run of the PROTOTYPE fold (#235) |
 | 2026-11-19 | Phase 0 started before 2026-11-27, owner agreed | Gate counts were met. P5-c (critic limit) was decided on 2026-11-13, and data from 2026-11-14 is all under the new critic rule. P5-a (PROTOTYPE) has nothing to do with subagents |
 
