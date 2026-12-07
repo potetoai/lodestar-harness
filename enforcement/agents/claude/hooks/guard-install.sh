@@ -116,6 +116,19 @@ heredoc_text() {
   awk -v dash="${BASH_REMATCH[1]}" -v d="${BASH_REMATCH[2]}" '
     dash != "" { sub(/^\t+/, "") } $0 == d { f = 1; exit } { print } END { exit !f }' <<<"$t"
 }
+# written_text TEXT FILE: the text an earlier line of TEXT writes to FILE
+# with cat > FILE or tee FILE and a heredoc, or status 1 when FILE is written
+# or changed another way (sed -i, a script, gh pr view > FILE, >>), named
+# more than once, or the heredoc expands $ or `: the guard runs before all of it.
+written_text() {
+  local l t f=${2//./\\.}
+  [ "$(grep -cF -- "$2" <<<"$1")" = 1 ] || return 1
+  l=$(grep -F -- "$2" <<<"$1")
+  grep -qE "(^|[;&|({[:space:]])(cat([[:space:]][^;&|>]*)?[[:space:]]*>|tee)[[:space:]]*[\"']?$f[\"']?([[:space:]]|$)" <<<"$l" || return 1
+  t=$(heredoc_text "$l${1#*"$l"}") || return 1
+  [[ $l =~ \<\<-?[[:space:]]*[\"\'] ]] || [[ $t != *['$`']* ]] || return 1
+  printf '%s\n' "$t"
+}
 # pr_text_problem: why the PR text would fail, or nothing.
 pr_text_problem() {
   local one m pre seg l1 sub re f v body base head from n out oid commits="?" changed=""
@@ -140,13 +153,31 @@ pr_text_problem() {
     [[ $t == \~* ]] && t=$HOME${t:1}
     t=${t//[\"\']/}; cd -- "$t" 2>/dev/null || return 0
   done < <(sed -E 's/[;&|]+/\n/g' <<<"$c")
+  # A git commit or push earlier in this command has not run yet either:
+  # count the files it commits (staged, git add paths, commit -a).
+  local g gl a all push="" pend="" gre='^git[[:space:]]+(-c[[:space:]]+[^[:space:]]+[[:space:]]+)*'
+  local -a w ps
+  g=$(sed -E 's/[;&|]+/\n/g' <<<"$c" | sed -E 's/^[[:space:]({]*//; s/^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*//')
+  grep -qE "${gre}push([[:space:]]|$)" <<<"$g" && push=1
+  if grep -qE "${gre}commit([[:space:]]|$)" <<<"$g"; then
+    pend=$(git diff --cached --name-only 2>/dev/null)
+    while IFS= read -r gl; do
+      read -ra w <<<"$(sed -E "s/${gre}add//; s/[\"']//g" <<<"$gl")"; ps=(); all=
+      for a in "${w[@]}"; do case $a in -A|--all|-u|--update) all=1 ;; -*) ;; *) ps+=("$a") ;; esac; done
+      [ ${#ps[@]} -gt 0 ] || [ -n "$all" ] || continue
+      pend+=$'\n'$(git diff --name-only -- "${ps[@]}" 2>/dev/null; git ls-files -o --exclude-standard --full-name -- "${ps[@]}" 2>/dev/null)
+    done < <(grep -E "${gre}add([[:space:]]|$)" <<<"$g")
+    sed -E "s/\"[^\"]*\"//g; s/'[^']*'//g" <<<"$g" |
+      grep -qE "${gre}commit([[:space:]].*)?[[:space:]](-[b-zA-Z]*a[a-zA-Z]*|--all)([[:space:]]|$)" &&
+      pend+=$'\n'$(git diff --name-only 2>/dev/null)
+  fi
   re="(^|[[:space:]])(--body-file|-F)(=|[[:space:]]+)(\"[^\"]*\"|'[^']*'|[^[:space:];|&]+)"
   if [[ $l1 =~ $re ]]; then
     f=${BASH_REMATCH[4]//[\"\']/}
     if [ "$f" = - ]; then body=$(heredoc_text "$seg") || return 0
-    # A file this command writes (cat > f <<EOF ... && gh pr create -F f)
-    # is not there yet: its text is in the command.
-    elif grep -qE "(>|tee([[:space:]]+-a)?)[[:space:]]*[\"']?${f//./\.}[\"']?([[:space:]]|$)" <<<"$raw"; then body=$raw
+    # A file named earlier in this command (cat > f <<EOF, sed -i ... f) is
+    # not written yet: read the heredoc that writes it, or leave it to CI.
+    elif [[ $pre == *"$f"* ]]; then body=$(written_text "${raw:0:${#pre}}" "$f") || return 0
     elif [ -r "$f" ]; then body=$(cat "$f")
     else return 0; fi
   elif re='(^|[[:space:]])(--body|-b)(=|[[:space:]]+)' && [[ $l1 =~ $re ]]; then
@@ -174,9 +205,12 @@ pr_text_problem() {
     out=$(gh pr view $n --json headRefOid,baseRefName -q '.headRefOid + " " + .baseRefName' 2>/dev/null | tr -d '\r')
     oid=${out%% *}; base=origin/${out#* }; head=
     [ -n "$oid" ] && git cat-file -e "$oid^{commit}" 2>/dev/null && head=$oid
+    # A push in this command sends the local branch first.
+    if [ -n "$push" ] && [ -n "$oid" ]; then head=HEAD; else pend=; fi
   fi
   if [ -n "$head" ] && from=$(git merge-base "$base" "$head" 2>/dev/null); then
     commits=$(git rev-list "$from..$head"); changed=$(git -c core.quotepath=off diff --name-only "$from" "$head")
+    [ -z "$pend" ] || changed=$(printf '%s\n%s\n' "$changed" "$pend" | sed '/^$/d' | sort -u)
   fi
   out=$(route_problem "$body" "$commits" "$changed")
   [ -n "$out" ] || return 0

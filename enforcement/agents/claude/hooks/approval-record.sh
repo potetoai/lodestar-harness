@@ -42,6 +42,15 @@ start=$own
 grep -qE '^(duyệt|duyet|approve|approved)([^[:alpha:]]|$)' <<<"$start" || exit 0
 # "chưa duyệt", "không duyệt", "not approve"... are not approvals.
 grep -qE '(chưa|chua|không|khong|đừng|dung|not|don.t|do not)[[:space:]]+(duyệt|duyet|approve)' <<<"$low" && exit 0
+# A question is not an approval: "duyệt gì thế?", "duyệt gì", "approve what?".
+# Only approval lines that ask: a line ending in "?" or with "gì"/"what"
+# right after the word. Seen in a consuming project: "duyệt gì thế" recorded.
+askre='\?[[:space:]]*$|^(duyệt|duyet|approve|approved)[^[:alnum:]]*(gì|gi|what)([[:space:]]+(thế|the|vậy|vay|đấy|day))?[[:space:][:punct:]]*$'
+if ! grep -E '^(duyệt|duyet|approve|approved)([^[:alpha:]]|$)' <<<"$own" | grep -qvE "$askre"; then
+  echo "Lodestar: the owner's approval word reads as a question, so nothing was recorded. Answer it; if the"
+  echo "owner then approves, they type the approval word again without a question."
+  exit 0
+fi
 
 # "duyệt merge PR 52": the owner approves merging that PR as it is now (its
 # head commit). merge-pr.sh lets a PR that changes sensitive code or a
@@ -227,6 +236,27 @@ if [ ${#named[@]} = 0 ] && [ ${#named_done[@]} -gt 0 ]; then
   echo "type \"duyệt sửa test <path>\" (\"approve test fix <path>\"). If the criterion is wrong, update it,"
   echo "run the critic on the change, show the owner, then ask for the approval word again."
   exit 0
+fi
+# No plan named: when this branch changes active plans, the plain word is
+# about them, never about a plan waiting for other work. Seen in a consuming
+# project: the approval of a branch's criteria change went to another plan.
+if [ ${#named[@]} = 0 ] && [ ${#pending[@]} -gt 0 ]; then
+  base=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || base=origin/main
+  onbr=$( { from=$(git merge-base "$base" HEAD 2>/dev/null) && git -c core.quotepath=off diff --name-only "$from" HEAD -- .ai/plans/active
+    git -c core.quotepath=off status --porcelain -uall -- .ai/plans/active | cut -c4-; } 2>/dev/null | tr -d '\r' | sort -u | sed '/^$/d')
+  if [ -n "$onbr" ]; then
+    mine=()
+    for p in "${pending[@]}"; do grep -qxF "$p" <<<"$onbr" && mine+=("$p"); done
+    if [ ${#mine[@]} = 0 ]; then
+      echo "Lodestar: the owner approved without naming a plan, and the plans this branch changes have no"
+      echo "criteria waiting for approval, so nothing was recorded. Branch plans:" $onbr
+      echo "If the owner approved a criteria change: write it into the plan, run the critic on it, show the"
+      echo "owner, then ask for the approval word again. A plan of other work needs its name:"
+      for p in "${pending[@]}"; do echo "  $(short_name "$p")"; done
+      exit 0
+    fi
+    pending=("${mine[@]}")
+  fi
 fi
 if [ ${#named[@]} = 0 ] && [ ${#pending[@]} -gt 1 ]; then
   echo "Lodestar: the owner approved, but ${#pending[@]} plans are waiting, so nothing was recorded."
