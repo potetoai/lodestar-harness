@@ -1147,6 +1147,21 @@ rec "Sửa xong, trình lại để mình duyệt" >/dev/null; t "approval hook 
 rec "ok" >/dev/null; t "approval hook ignores 'ok'" [ ! -s "$p/.ai/approvals.log" ]
 rec "Approve" >/dev/null; t "approval hook records the English word 'Approve'" [ "$(wc -l < "$p/.ai/approvals.log")" -eq 1 ]
 rm "$p/.ai/approvals.log"
+for m in "duyệt gì thế" "Duyệt gì?" "approve what" "duyệt rồi à?"; do
+  out=$(rec "$m"); t "approval hook records no question: $m" bash -c '[ ! -s "$2" ] && grep -q "reads as a question" <<<"$1"' _ "$out" "$p/.ai/approvals.log"
+done
+# No plan named: a branch that changes active plans approves only those.
+r=$tmp/apprbr; mkdir -p "$r/.claude/hooks" "$r/.ai/plans/active"; cp "$here/agents/claude/hooks/lodestar-lib.sh" "$r/.claude/hooks/"
+for n in x y; do cp "$p/.ai/plans/active/x.md" "$r/.ai/plans/active/$n.md"; done; echo '- [ ] b' >> "$r/.ai/plans/active/y.md"
+sed -i 's/^- \[ \] a$/- [ ] a2/' "$r/.ai/plans/active/y.md"; stamp "$r/.ai/plans/active/y.md"
+(cd "$r" && CLAUDE_PROJECT_DIR=$r bash "$here/agents/claude/hooks/approval-record.sh" <<<'{"prompt":"duyệt x"}' >/dev/null &&
+  git init -q -b main && git add -A && git -c user.name=t -c user.email=t@t commit -qm p && git update-ref refs/remotes/origin/main HEAD &&
+  git checkout -q -b feat/x && echo '- step' >> .ai/plans/active/x.md)
+out=$(CLAUDE_PROJECT_DIR=$r bash "$here/agents/claude/hooks/approval-record.sh" <<<'{"prompt":"duyệt, nhưng ghi handoff lại"}')
+t "approval hook does not give a branch's approval to another plan" bash -c '! grep -q " y.md " "$2" && grep -q "Branch plans: .ai/plans/active/x.md" <<<"$1"' _ "$out" "$r/.ai/approvals.log"
+echo '- step' >> "$r/.ai/plans/active/y.md"
+CLAUDE_PROJECT_DIR=$r bash "$here/agents/claude/hooks/approval-record.sh" <<<'{"prompt":"duyệt"}' >/dev/null
+t "approval hook records the plan this branch changes" grep -q "active/y.md " "$r/.ai/approvals.log"
 # "duyệt merge PR <n>" records that PR's head commit, and approves no plan.
 mkdir -p "$tmp/ghoid"; printf '#!/bin/sh\n[ -n "$FAKE_OID" ] || exit 1\necho "$FAKE_OID"\n' > "$tmp/ghoid/gh"; chmod +x "$tmp/ghoid/gh"
 recm() { FAKE_OID=$2 PATH="$tmp/ghoid:$PATH" rec "$1"; }
@@ -1710,6 +1725,22 @@ out=$(cd "$tmp/gpr-w" && bash "$here/agents/claude/hooks/guard-install.sh" 2>&1 
 t "guard blocks after cd and names the measured branch" grep -q "Measured: branch fix/a in .*gpr," <<<"$out"
 out=$(cd "$q" && bash "$here/agents/claude/hooks/guard-install.sh" 2>&1 <<<'{"tool_input":{"command":"gh pr create --body \"**Lodestar route: BUILD_REVIEW risk=low**\""}}')
 t "guard names the malformed route line" grep -q "no valid route line: '\*\*Lodestar route" <<<"$out"
+# The guard runs before the command: a commit in it counts its files; a body
+# file changed in it (sed -i, a script, $c in a heredoc) is left to CI. Seen
+# in a consuming project: SIMPLE passed with 4 files committed in the same
+# command, and a sed -i fixing the route line was blocked on the old text.
+(cd "$q" && printf 'Lodestar route: SIMPLE risk=low\n' > s.md && git checkout -q -b fix/s main && echo x > d.py && echo y > e.py && echo z > f.py)
+for c in "git add d.py e.py f.py && git commit -qm x && git push -q; gh pr create --body-file s.md" \
+         "git add -A && git commit -m x && gh pr create --body-file s.md"; do
+  gq "$c"; t "guard counts files committed in the same command: $c" [ $? = 2 ]
+done
+for c in "sed -i 's/SIMPLE/BUILD_REVIEW/' s.md; gh pr create --body-file s.md" \
+         "gh pr view 3 --json body -q .body > s.md && python - <<'PY'"$'\n'"s='Lodestar route: SIMPLE risk=low'"$'\nPY\n'"gh pr edit 3 --body-file s.md" \
+         $'c=$(git rev-parse HEAD); cat > s.md <<EOF\nLodestar route: BUILD_REVIEW risk=low\nLodestar review: pass, r, $c\nEOF\ngh pr create --body-file s.md' \
+         $'cat >> log.md <<\'EOF\'\n| x | `gh pr create --body-file` with SIMPLE passed |\nEOF'; do
+  gq "$c"; t "guard leaves a body file changed in the same command to CI: ${c%%$'\n'*}" [ $? = 0 ]
+done
+git -C "$q" checkout -q fix/a
 LODESTAR_SKIP_HOOKS=1 bash "$here/agents/claude/hooks/guard-install.sh" 2>/dev/null <<<'{"tool_input":{"command":"pip install ruff"}}'
 t "LODESTAR_SKIP_HOOKS disables the install guard" [ $? = 0 ]
 
