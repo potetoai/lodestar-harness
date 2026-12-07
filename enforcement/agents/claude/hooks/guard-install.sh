@@ -167,7 +167,8 @@ pr_text_problem() {
       [ ${#ps[@]} -gt 0 ] || [ -n "$all" ] || continue
       pend+=$'\n'$(git diff --name-only -- "${ps[@]}" 2>/dev/null; git ls-files -o --exclude-standard --full-name -- "${ps[@]}" 2>/dev/null)
     done < <(grep -E "${gre}add([[:space:]]|$)" <<<"$g")
-    grep -qE "${gre}commit([[:space:]].*)?[[:space:]](-[b-zA-Z]*a[a-zA-Z]*|--all)([[:space:]]|$)" <<<"$g" &&
+    sed -E "s/\"[^\"]*\"//g; s/'[^']*'//g" <<<"$g" |
+      grep -qE "${gre}commit([[:space:]].*)?[[:space:]](-[b-zA-Z]*a[a-zA-Z]*|--all)([[:space:]]|$)" &&
       pend+=$'\n'$(git diff --name-only 2>/dev/null)
   fi
   re="(^|[[:space:]])(--body-file|-F)(=|[[:space:]]+)(\"[^\"]*\"|'[^']*'|[^[:space:];|&]+)"

@@ -45,7 +45,7 @@ grep -qE '(chưa|chua|không|khong|đừng|dung|not|don.t|do not)[[:space:]]+(du
 # A question is not an approval: "duyệt gì thế?", "duyệt gì", "approve what?".
 # Only approval lines that ask: a line ending in "?" or with "gì"/"what"
 # right after the word. Seen in a consuming project: "duyệt gì thế" recorded.
-askre='\?[[:space:]]*$|^(duyệt|duyet|approve|approved)[^[:alnum:]]*(gì|gi[[:space:]]+(thế|the|vậy|vay)|what)([^[:alpha:]]|$)'
+askre='\?[[:space:]]*$|^(duyệt|duyet|approve|approved)[^[:alnum:]]*(gì|gi|what)([[:space:]]+(thế|the|vậy|vay|đấy|day))?[[:space:][:punct:]]*$'
 if ! grep -E '^(duyệt|duyet|approve|approved)([^[:alpha:]]|$)' <<<"$own" | grep -qvE "$askre"; then
   echo "Lodestar: the owner's approval word reads as a question, so nothing was recorded. Answer it; if the"
   echo "owner then approves, they type the approval word again without a question."
@@ -242,8 +242,8 @@ fi
 # project: the approval of a branch's criteria change went to another plan.
 if [ ${#named[@]} = 0 ] && [ ${#pending[@]} -gt 0 ]; then
   base=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || base=origin/main
-  onbr=$( { from=$(git merge-base "$base" HEAD 2>/dev/null) && git diff --name-only "$from" HEAD -- .ai/plans/active
-    git status --porcelain -uall -- .ai/plans/active | cut -c4-; } 2>/dev/null | tr -d '\r' | sort -u | sed '/^$/d')
+  onbr=$( { from=$(git merge-base "$base" HEAD 2>/dev/null) && git -c core.quotepath=off diff --name-only "$from" HEAD -- .ai/plans/active
+    git -c core.quotepath=off status --porcelain -uall -- .ai/plans/active | cut -c4-; } 2>/dev/null | tr -d '\r' | sort -u | sed '/^$/d')
   if [ -n "$onbr" ]; then
     mine=()
     for p in "${pending[@]}"; do grep -qxF "$p" <<<"$onbr" && mine+=("$p"); done

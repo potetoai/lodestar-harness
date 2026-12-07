@@ -1162,6 +1162,8 @@ t "approval hook does not give a branch's approval to another plan" bash -c '! g
 echo '- step' >> "$r/.ai/plans/active/y.md"
 CLAUDE_PROJECT_DIR=$r bash "$here/agents/claude/hooks/approval-record.sh" <<<'{"prompt":"duyệt"}' >/dev/null
 t "approval hook records the plan this branch changes" grep -q "active/y.md " "$r/.ai/approvals.log"
+rm "$p/.ai/approvals.log" 2>/dev/null; rec "duyệt gì cũng được" >/dev/null; t "approval hook records 'duyệt gì cũng được' (not a question)" [ -s "$p/.ai/approvals.log" ]
+rm -f "$p/.ai/approvals.log"
 # "duyệt merge PR <n>" records that PR's head commit, and approves no plan.
 mkdir -p "$tmp/ghoid"; printf '#!/bin/sh\n[ -n "$FAKE_OID" ] || exit 1\necho "$FAKE_OID"\n' > "$tmp/ghoid/gh"; chmod +x "$tmp/ghoid/gh"
 recm() { FAKE_OID=$2 PATH="$tmp/ghoid:$PATH" rec "$1"; }
