@@ -280,6 +280,16 @@ else
 fi || {
   [ $target = verify ] && rm -f "${passed:-/nonexistent}"
   rm -f "${quick:-/nonexistent}"
+  # A tool that could not start (an install or a background build removed
+  # node_modules, a missing CLI) says nothing about the code: do not hold, do
+  # not remember the failure (the next stop checks again), tell the agent.
+  missing=$(tr -d '\r' <<<"$out" | grep -aiE 'command not found|^(/bin/)?sh: [0-9]+: [^ ]+: not found$|is not recognized as an internal or external command|^make(\[[0-9]+\])?: [^ ]+: No such file or directory|node_modules[/\\][^ ]*: No such file|Cannot find module .*node_modules' | head -n 3)
+  if [ -n "$missing" ]; then
+    echo "Lodestar: 'make $target' could not start a tool, so the code was not checked:" >&2
+    echo "$missing" >&2
+    echo "A missing tool is a setup problem, not a code failure; this stop is not held. If an install or a background build runs (npm ci removes node_modules), run 'make $target' when it ends; else reinstall (bash .claude/hooks/doctor.sh). Tell the owner the checks did not run." >&2
+    finish
+  fi
   if [ -n "$held" ]; then
     tree=$(state "" | head -n1)  # again: verify may have formatted files
     names=$(fail_names "$out")

@@ -252,6 +252,13 @@ echo y > "$p/a.txt"
 hold "test_b failed"; t "stop hook lets go a failure held 3 times in a row (code changed between)" [ $? = 0 ]
 echo z > "$p/a.txt"
 hold "test_d failed"; t "stop hook holds a new failure after that" [ $? = 2 ]
+# A tool that could not start (a background npm ci removed node_modules) is
+# not a code failure: not held, not remembered.
+echo w > "$p/a.txt"
+hold "sh: 1: prettier: not found"; t "stop hook does not hold a missing tool (sh)" [ $? = 0 ]
+hold "'prettier' is not recognized as an internal or external command,"; t "stop hook does not hold a missing tool (cmd)" [ $? = 0 ]
+hold "bash: prettier: command not found"; t "stop hook does not hold a missing tool (bash)" [ $? = 0 ]
+hold "test_e failed"; t "stop hook holds a real failure after a missing tool" [ $? = 2 ]
 # A pass is remembered: with no change since, the next stop skips make verify
 # (it takes minutes in real projects); any change runs it again.
 c=$tmp/passcache; mkdir -p "$c"; git -C "$c" init -q
