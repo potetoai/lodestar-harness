@@ -68,6 +68,10 @@ In high-risk tasks the tester works **before** the builder
 A hook lints each file after every edit. A name not used yet (an import
 added before the code that uses it) passes; other problems block. Write a
 new test file in one Write; finish each edit so it parses.
+Change files only with the Edit and Write tools, never through a
+Bash or Python script (`sed -i`, `python`, a heredoc): the lint hook and
+`sensitive-gate.sh` see only those tools, so a script edit shows its lint
+errors late, in extra lint runs.
 
 ## Before Reporting
 

@@ -118,7 +118,8 @@ Done when: gate S4-1 is met or stopped and the owner has seen the count.
 | 2026-11-24 | 1 | Idea I: Router says what "data integrity" means, with a new eval case (#235) |
 | 2026-12-07 | 2 | Gate S4-1 counted, section 12 (#253); owner to choose close or idea J |
 | 2026-12-07 | 2 | Idea J read, section 13 (#254); owner to choose K, L, M or close |
-| 2026-12-08 | 2 | Idea K: tester brief, section 8 of ORCA-INTEGRATION and `agents/tester.md` (this PR) |
+| 2026-12-08 | 2 | Idea K: tester brief, section 8 of ORCA-INTEGRATION and `agents/tester.md` (#257) |
+| 2026-12-08 | 2 | Idea L: `agents/tester.md`, Editing: Edit and Write only; owner to choose M or close (this PR) |
 
 ## 10. Decision log
 
