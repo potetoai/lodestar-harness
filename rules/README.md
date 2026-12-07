@@ -7,6 +7,8 @@ Every agent must consult the relevant rules before significant implementation
 (see `router/ORCA-INTEGRATION.md` section 3). This file is the canonical list.
 Read the rules that apply to the task; do not assume a rule does not exist
 because it was not linked from the task.
+Some files are long (`testing.md` about 5k tokens, `git.md` about 3.5k):
+grep a file's `^#` headings, then read only the sections the task needs.
 
 | File | Applies to | Summary |
 |------|------------|---------|
