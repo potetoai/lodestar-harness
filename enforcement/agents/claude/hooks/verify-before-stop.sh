@@ -283,7 +283,9 @@ fi || {
   # A tool that could not start (an install or a background build removed
   # node_modules, a missing CLI) says nothing about the code: do not hold, do
   # not remember the failure (the next stop checks again), tell the agent.
-  missing=$(tr -d '\r' <<<"$out" | grep -aiE 'command not found|^(/bin/)?sh: [0-9]+: [^ ]+: not found$|is not recognized as an internal or external command|^make(\[[0-9]+\])?: [^ ]+: No such file or directory|node_modules[/\\][^ ]*: No such file|Cannot find module .*node_modules' | head -n 3)
+  # Only when no test is named as failing: a real failure beside it still holds.
+  missing=
+  [ -z "$(fail_names "$out")" ] && missing=$(tr -d '\r' <<<"$out" | grep -aiE "^(/usr)?(/bin/)?(ba|da|z)?sh(\.exe)?: ([0-9]+: |line [0-9]+: )?[^ ]+: (command )?not found$|^'[^']+' is not recognized as an internal or external command|^make(\[[0-9]+\])?: [^ ]+: (No such file or directory|Command not found)$|^npm (error|ERR!) could not determine executable to run" | head -n 3)
   if [ -n "$missing" ]; then
     echo "Lodestar: 'make $target' could not start a tool, so the code was not checked:" >&2
     echo "$missing" >&2

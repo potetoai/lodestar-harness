@@ -258,6 +258,8 @@ echo w > "$p/a.txt"
 hold "sh: 1: prettier: not found"; t "stop hook does not hold a missing tool (sh)" [ $? = 0 ]
 hold "'prettier' is not recognized as an internal or external command,"; t "stop hook does not hold a missing tool (cmd)" [ $? = 0 ]
 hold "bash: prettier: command not found"; t "stop hook does not hold a missing tool (bash)" [ $? = 0 ]
+hold "FAILED test_x - bash: foo: command not found"; t "stop hook holds a named test failure that quotes a missing tool" [ $? = 2 ]
+echo v > "$p/a.txt"
 hold "test_e failed"; t "stop hook holds a real failure after a missing tool" [ $? = 2 ]
 # A pass is remembered: with no change since, the next stop skips make verify
 # (it takes minutes in real projects); any change runs it again.
