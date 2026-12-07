@@ -314,6 +314,11 @@ On top of that, per role:
   about 100 lines, the command that prints it), and the verify result the
   builder got. For a tests-first task also the approved criteria and the
   locked test list.
+- Tester (`agents/tester.md`): the existing test files, helpers and fixtures
+  of the area to extend (paths, with line ranges where only a part matters),
+  and the commands to run one test file, lint and typecheck (measured
+  2026-12-07: a tester run made 26 calls before its first edit finding
+  them, `plans/active/steady-4-subagent-cost.md`, section 13).
 
 A subagent past the context threshold (200k by default) gets a nudge to stop and report what is done
 and what is left (`enforcement/agents/claude/global/context-nudge.sh`). Send
