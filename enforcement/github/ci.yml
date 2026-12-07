@@ -60,7 +60,7 @@ jobs:
           if [ "${{ github.event_name }}" = schedule ] && [ -z "$(git log -1 --since='169 hours ago' --format=%H)" ]; then
             echo "SKIP=all" >> "$GITHUB_ENV"; echo "No commit on main in the last 7 days; nothing to check."
           elif [ -n "$read_md" ]; then
-            echo "Only Markdown may have changed, but $read_md is named in a non-Markdown file; verify runs."
+            echo "$read_md is named in a non-Markdown file (a test may read it); verify runs."
           elif [ "${{ github.event_name }}" = pull_request ] && ! printf '%s\n' "$changed" | grep -qvE '\.md$|^\.ai/approvals\.log$'; then
             echo "SKIP=verify" >> "$GITHUB_ENV"; echo "Only Markdown files (and the approval log) changed; setup and verify skipped."
           fi
