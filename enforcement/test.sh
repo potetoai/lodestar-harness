@@ -1153,7 +1153,7 @@ done
 # No plan named: a branch that changes active plans approves only those.
 r=$tmp/apprbr; mkdir -p "$r/.claude/hooks" "$r/.ai/plans/active"; cp "$here/agents/claude/hooks/lodestar-lib.sh" "$r/.claude/hooks/"
 for n in x y; do cp "$p/.ai/plans/active/x.md" "$r/.ai/plans/active/$n.md"; done; echo '- [ ] b' >> "$r/.ai/plans/active/y.md"
-sed -i 's/^- \[ \] a$/- [ ] a2/' "$r/.ai/plans/active/y.md"; stamp "$r/.ai/plans/active/y.md"
+sedi 's/^- \[ \] a$/- [ ] a2/' "$r/.ai/plans/active/y.md"; stamp "$r/.ai/plans/active/y.md"
 (cd "$r" && CLAUDE_PROJECT_DIR=$r bash "$here/agents/claude/hooks/approval-record.sh" <<<'{"prompt":"duyệt x"}' >/dev/null &&
   git init -q -b main && git add -A && git -c user.name=t -c user.email=t@t commit -qm p && git update-ref refs/remotes/origin/main HEAD &&
   git checkout -q -b feat/x && echo '- step' >> .ai/plans/active/x.md)
