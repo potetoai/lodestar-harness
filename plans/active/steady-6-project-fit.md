@@ -104,6 +104,7 @@ Done when: the owner has decided; the decision log says so.
 | 2026-11-13 | none | Plan written |
 | 2026-12-09 | 0 | First scorecard (below); gate S6-0 met, S6-1 not met; idea B (before/after) not run yet |
 | 2026-12-09 | 0 | Owner read the scorecard; Q1 answered |
+| 2026-12-09 | 0 | Idea B run once (below); phase 0 done (#262) |
 
 Scorecard 2026-11-09 to 2026-12-09. Cost from `scripts/usage-report.py
 --match <project>` (weighted units, M = million). Fix and finding counts are
@@ -120,6 +121,22 @@ Reading: B, the project of the run-time faults, had none this month (its
 work was a fallback price source and tests). C costs most per BUILD_REVIEW
 task (about 1.6x A's) with the most critic runs per task (0.9). Subagents
 are 32% of all cost; testers are the dearest role per run.
+
+Idea B, before/after (run once 2026-12-09). A and C were onboarded on their
+first day of history, so they have no before. B only, from `git log` (fix =
+subject starts with or says "fix"); owner corrections have no record before
+onboarding, so not counted:
+
+| B period | Commits | Fix share |
+|---|---|---|
+| Before, 09-16 to 09-28 | 87 | 18% |
+| 09-29 to 10-28 | 281 | 21% |
+| 10-29 to 11-27 | 98 | 10% |
+| 11-28 to 12-09 | 0 | - |
+
+Reading: no gain in the first month, then half the fix share. Weak: a
+two-week before, the project grew from new to settled, and the model
+changed; this is not a control.
 
 ## 9. Decision log
 
