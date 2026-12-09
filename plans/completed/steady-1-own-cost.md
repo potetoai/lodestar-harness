@@ -114,6 +114,7 @@ Done when: the 2026-12-09 count carries the line and the owner has seen it.
 | 2026-11-15 | 1 | Release check, release-day text, exception tightened (PR #207) |
 | 2026-11-29 | 1, 2 | Gate S1-1 met; gate S1-2 met (handoff 25, 26, 26, 26, 26 lines) |
 | 2026-12-09 | 3 | Monthly count line: this repo 2.4% of cost (8.6M of 363.4M units, 11-25 to 12-09); 1 release (2.9.21, batch), 0 urgent; gate S1-3 met |
+| 2026-12-09 | 3 | Owner saw the share line; all gates met, plan closed |
 
 Phase 0, from `git log -- enforcement/VERSION` and each release PR's text.
 "Urgent" means a reason on the rule's list (`enforcement/README.md` section 3).
@@ -159,3 +160,4 @@ Findings:
 | 2026-11-15 | Batch threshold 6 days, not 7 | A weekly Saturday release a few hours earlier than the last one would fail at 7 |
 | 2026-11-15 | Router rule 15 makes every session in an outdated project propose an upgrade (doctor A9b); wording proposed in PR #207, Router not edited | The plan forbids Router edits here; a ROUTER.md PR needs the eval suite |
 | 2026-11-24 | Rule 15 wording from PR #207 merged: propose an upgrade only when the release is urgent or the 14-day maintenance run is due | Rode the Router eval run of the PROTOTYPE fold (#235), outside this plan's own phases |
+| 2026-12-09 | Owner: close the plan; the share line keeps riding each monthly count beside the steady-6 scorecard | All three gates met; the line costs one usage-report run |
