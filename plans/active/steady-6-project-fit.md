@@ -88,6 +88,7 @@ Done when: the owner has decided; the decision log says so.
 
 - **Q1.** Is the scorecard a standing step of the monthly count (about the
   cost of one usage report and a `gh` query per project), or a one-off?
+  Answered 2026-12-09: standing monthly step (decision log).
 - **Q2.** If gate S6-1 is met: which project tries the run-health method
   first?
 
@@ -102,6 +103,7 @@ Done when: the owner has decided; the decision log says so.
 |---|---|---|
 | 2026-11-13 | none | Plan written |
 | 2026-12-09 | 0 | First scorecard (below); gate S6-0 met, S6-1 not met; idea B (before/after) not run yet |
+| 2026-12-09 | 0 | Owner read the scorecard; Q1 answered |
 
 Scorecard 2026-11-09 to 2026-12-09. Cost from `scripts/usage-report.py
 --match <project>` (weighted units, M = million). Fix and finding counts are
@@ -123,3 +125,4 @@ are 32% of all cost; testers are the dearest role per run.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-09 | Owner: the scorecard is a standing step of each monthly count | Cheap (one usage report and a `gh` query per project); phase 2 needs a second scorecard anyway |
