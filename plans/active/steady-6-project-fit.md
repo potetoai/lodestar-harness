@@ -104,7 +104,7 @@ Done when: the owner has decided; the decision log says so.
 | 2026-11-13 | none | Plan written |
 | 2026-12-09 | 0 | First scorecard (below); gate S6-0 met, S6-1 not met; idea B (before/after) not run yet |
 | 2026-12-09 | 0 | Owner read the scorecard; Q1 answered |
-| 2026-12-09 | 0 | Idea B run once (below); phase 0 done |
+| 2026-12-09 | 0 | Idea B run once (below); phase 0 done (#262) |
 
 Scorecard 2026-11-09 to 2026-12-09. Cost from `scripts/usage-report.py
 --match <project>` (weighted units, M = million). Fix and finding counts are
