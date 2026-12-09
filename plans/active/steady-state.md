@@ -165,6 +165,7 @@ report." The agent routes the phase through the Router as usual.
 | 2026-12-08 | 4 | Idea K: tester brief carries area tests, helpers, fixtures and commands (#257) |
 | 2026-12-08 | 4 | Idea L: tester changes files with Edit and Write only (#258) |
 | 2026-12-09 | 1 | Gate S1-3 met; owner closed the plan (this PR) |
+| 2026-12-09 | 6 | Idea B run: only B has a before; fix share 18% before, 10% two months after (this PR) |
 
 ## 9. Decision log
 
