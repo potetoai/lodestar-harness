@@ -80,8 +80,8 @@ Done when: the owner has decided; the decision log says so.
 
 | Gate | Measure (source) | Minimum | Check | Stop | Status |
 |---|---|---|---|---|---|
-| S6-0 Scorecard | Merged PRs per project since 2026-11-09 (`gh pr list --state merged --search "merged:>=2026-11-09"`) | 20 per project in 2 projects | 2026-12-09 | 2026-12-30 | waiting |
-| S6-1 Run-health | Bugs found after merge whose cause is a later event (late data, quota, interrupted run), read from fix PR text, per project | 5 in one project within the month | 2026-12-09 | 2026-12-30 | waiting (about 12 in project B, 2026-10-10 to 11-09) |
+| S6-0 Scorecard | Merged PRs per project since 2026-11-09 (`gh pr list --state merged --search "merged:>=2026-11-09"`) | 20 per project in 2 projects | 2026-12-09 | 2026-12-30 | met 2026-12-09 (A 198, B 22, C 105) |
+| S6-1 Run-health | Bugs found after merge whose cause is a later event (late data, quota, interrupted run), read from fix PR text, per project | 5 in one project within the month | 2026-12-09 | 2026-12-30 | not met 2026-12-09 (B 0 fix PRs; A 4, C 1 by text search, minimum 5); recheck at the next count |
 | S6-2 Method used | Runs in the opted-in project where the health check spoke, and how many were real | 14 days of scheduled runs | 14 days after phase 1 | 3 weeks later | waiting |
 
 ## 6. Open questions
@@ -101,6 +101,23 @@ Done when: the owner has decided; the decision log says so.
 | Date | Phase | Work |
 |---|---|---|
 | 2026-11-13 | none | Plan written |
+| 2026-12-09 | 0 | First scorecard (below); gate S6-0 met, S6-1 not met; idea B (before/after) not run yet |
+
+Scorecard 2026-11-09 to 2026-12-09. Cost from `scripts/usage-report.py
+--match <project>` (weighted units, M = million). Fix and finding counts are
+a title/body text search of merged PRs: an upper bound, not read one by one;
+failed CI steps not counted.
+
+| Project | Merged PRs | Cost | Tasks B_R / COMPLEX / SIMPLE | Per task B_R / COMPLEX / SIMPLE (k) | No route line | Fix PRs | PRs naming a blocker/major/should-fix | Run-time cause fixes |
+|---|---|---|---|---|---|---|---|---|
+| A | 198 | 334M | 135 / 33 / 80 | 1211 / 1999 / 533 | 17% | 33 | 58 | 4 |
+| B | 22 | 31M | 16 / 0 / 6 | 1220 / - / 303 | 26% | 0 | 6 | 0 |
+| C | 105 | 359M | 122 / 35 / 31 | 1911 / 1369 / 647 | 16% | 3 | 17 | 1 |
+
+Reading: B, the project of the run-time faults, had none this month (its
+work was a fallback price source and tests). C costs most per BUILD_REVIEW
+task (about 1.6x A's) with the most critic runs per task (0.9). Subagents
+are 32% of all cost; testers are the dearest role per run.
 
 ## 9. Decision log
 
