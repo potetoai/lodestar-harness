@@ -70,7 +70,7 @@ the window.
 
 | # | File | What | Changes safety files | Starts |
 |---|---|---|---|---|
-| 1 | `plans/active/steady-1-own-cost.md` | Release rhythm, handoff, the harness's share of cost | yes (CI check, Q1) | now |
+| 1 | `plans/completed/steady-1-own-cost.md` | Release rhythm, handoff, the harness's share of cost | yes (CI check, Q1) | closed 2026-12-09 |
 | 2 | `plans/active/steady-2-stop-hook.md` | Stop-hook repeats; a handoff-length note | yes | now (phase 0 reads only) |
 | 3 | `plans/active/steady-3-test-suite.md` | Split `enforcement/test.sh`, run one part, fixture guard | yes | after child 2's fix merges |
 | 4 | `plans/active/steady-4-subagent-cost.md` | Subagent cost, round 2: run counts and output | yes | phase 0 done 2026-11-19; owner picks idea I |
@@ -163,7 +163,8 @@ report." The agent routes the phase through the Router as usual.
 | 2026-12-07 | 4 | Phase 2: gate S4-1 counted, subagents 33.7% of cost (#253) |
 | 2026-12-07 | 4 | Idea J read: A's tester runs are long from reading (58% of calls), not reruns (#254) |
 | 2026-12-08 | 4 | Idea K: tester brief carries area tests, helpers, fixtures and commands (#257) |
-| 2026-12-08 | 4 | Idea L: tester changes files with Edit and Write only (this PR) |
+| 2026-12-08 | 4 | Idea L: tester changes files with Edit and Write only (#258) |
+| 2026-12-09 | 1 | Gate S1-3 met; owner closed the plan (this PR) |
 
 ## 9. Decision log
 
