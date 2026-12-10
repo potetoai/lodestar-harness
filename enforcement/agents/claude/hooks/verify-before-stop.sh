@@ -37,10 +37,15 @@ held=$(git rev-parse --absolute-git-dir 2>/dev/null) && held=$held/lodestar-veri
 state() { # the working files (tracked and untracked, not ignored) as a tree, the failure
   # A copy of the index, so the real one is untouched. A commit does not change
   # the tree: verify, then commit, then stop does not run verify again.
-  cp -p "${held%/*}/index" "$held.index" 2>/dev/null
-  ( cd "$(git rev-parse --show-toplevel)" && export GIT_INDEX_FILE=$held.index &&
+  # One copy per run: a hook killed mid-way (the owner stops the agent) leaves
+  # its .lock behind, and a fixed name would then fail every later run, so no
+  # pass or hold would be remembered. Old fixed-name leftovers are removed.
+  local ix=$held.index.$$
+  rm -f "$held.index" "$held.index.lock"
+  cp -p "${held%/*}/index" "$ix" 2>/dev/null
+  ( cd "$(git rev-parse --show-toplevel)" && export GIT_INDEX_FILE=$ix &&
     git add -A . >/dev/null 2>&1 && git write-tree ) || echo "no tree $$ $RANDOM $(date +%s%N)"
-  rm -f "$held.index"
+  rm -f "$ix" "$ix.lock"
   tr -d '0-9' <<<"$1"
 }
 # A pass is remembered as its tree: when nothing changed since 'make verify'
