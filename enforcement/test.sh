@@ -308,6 +308,9 @@ echo m > "$c/notes.md"; echo h > "$c/a.txt"; cstop; t "stop hook: notes plus cod
 echo old > "$c/.git/lodestar-verify-passed"; echo o > "$c/notes.md"; cstop
 t "stop hook: an old-format pass record runs make verify once" [ "$(runs)" = $((n + 3)) ]
 echo n > "$c/docs/tài liệu.md"; cstop; t "stop hook: an accented note name is a note" [ "$(runs)" = $((n + 3)) ]
+# A hook killed mid-way leaves its index .lock: later stops still remember.
+: > "$c/.git/lodestar-verify-held.index.lock"; echo s > "$c/notes.md"; cstop; cstop
+t "stop hook: a stale index lock does not make it forget a pass" [ "$(runs)" = $((n + 3)) ]
 git -C "$c" add -A; git -C "$c" -c user.name=t -c user.email=t@t commit -qm notes; cstop
 git -C "$c" mv a.txt a.md; cstop; t "stop hook: code renamed to .md runs make verify" [ "$(runs)" = $((n + 4)) ]
 # With a verify-quick target the stop runs it (not verify), given the changed
