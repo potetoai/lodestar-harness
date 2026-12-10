@@ -41,7 +41,7 @@ state() { # the working files (tracked and untracked, not ignored) as a tree, th
   # its .lock behind, and a fixed name would then fail every later run, so no
   # pass or hold would be remembered. Old fixed-name leftovers are removed.
   local ix=$held.index.$$
-  rm -f "$held.index" "$held.index.lock"
+  rm -f "$held.index" "$held.index.lock" "$ix" "$ix.lock"  # $ix: a reused PID
   cp -p "${held%/*}/index" "$ix" 2>/dev/null
   ( cd "$(git rev-parse --show-toplevel)" && export GIT_INDEX_FILE=$ix &&
     git add -A . >/dev/null 2>&1 && git write-tree ) || echo "no tree $$ $RANDOM $(date +%s%N)"
