@@ -1755,6 +1755,17 @@ for c in "sed -i 's/SIMPLE/BUILD_REVIEW/' s.md; gh pr create --body-file s.md" \
   gq "$c"; t "guard leaves a body file changed in the same command to CI: ${c%%$'\n'*}" [ $? = 0 ]
 done
 git -C "$q" checkout -q fix/a
+# The body file written by one path and passed by another is one file: the old
+# copy on disk is not read. Seen in a consuming project: cat > .tmp/b.md, then
+# --body-file <full path> blocked twice on the text of an earlier PR.
+for c in "cat > bad.md <<'EOF'"$'\n'"$okt"$'\nEOF\n'"gh pr create --body-file $q/bad.md" \
+         "cat > ./bad.md <<'EOF'"$'\n'"$okt"$'\nEOF\n'"gh pr create --body-file \"$q/bad.md\"" \
+         "sed -i 's/x/y/' bad.md; gh pr create --body-file $q/bad.md"; do
+  gq "$c"; t "guard knows the body file by another path: ${c%%$'\n'*}" [ $? = 0 ]
+done
+gq "cat > ok.md <<'EOF'"$'\nSummary only\nEOF\n'"gh pr create --body-file $q/ok.md"
+t "guard reads the new text, not the good old copy, by another path" [ $? = 2 ]
+gq "cat other/bad.md; gh pr create --body-file $q/bad.md"; t "guard still reads a file only its namesake is named with" [ $? = 2 ]
 LODESTAR_SKIP_HOOKS=1 bash "$here/agents/claude/hooks/guard-install.sh" 2>/dev/null <<<'{"tool_input":{"command":"pip install ruff"}}'
 t "LODESTAR_SKIP_HOOKS disables the install guard" [ $? = 0 ]
 
