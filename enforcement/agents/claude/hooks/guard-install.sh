@@ -119,15 +119,28 @@ heredoc_text() {
 # written_text TEXT FILE: the text an earlier line of TEXT writes to FILE
 # with cat > FILE or tee FILE and a heredoc, or status 1 when FILE is written
 # or changed another way (sed -i, a script, gh pr view > FILE, >>), named
-# more than once, or the heredoc expands $ or `: the guard runs before all of it.
+# more than once (by any path), or the heredoc expands $ or `: the guard runs
+# before all of it.
 written_text() {
   local l t f=${2//./\\.}
-  [ "$(grep -cF -- "$2" <<<"$1")" = 1 ] || return 1
+  [ "$(grep -cF -- "${2##*/}" <<<"$1")" = 1 ] || return 1
   l=$(grep -F -- "$2" <<<"$1")
   grep -qE "(^|[;&|({[:space:]])(cat([[:space:]][^;&|>]*)?[[:space:]]*>|tee)[[:space:]]*[\"']?$f[\"']?([[:space:]]|$)" <<<"$l" || return 1
   t=$(heredoc_text "$l${1#*"$l"}") || return 1
   [[ $l =~ \<\<-?[[:space:]]*[\"\'] ]] || [[ $t != *['$`']* ]] || return 1
   printf '%s\n' "$t"
+}
+# spelled_in TEXT FILE: FILE as TEXT names it. The same file by another path
+# (cat > .tmp/b.md, then --body-file C:/repo/.tmp/b.md) counts, else the guard
+# reads the old copy on disk. Only a file that exists has an old copy.
+spelled_in() {
+  local w
+  if [[ $1 != *"$2"* && $1 == *"${2##*/}"* ]]; then
+    while IFS= read -r w; do
+      [ "$w" -ef "$2" ] && { printf '%s\n' "$w"; return; }
+    done < <(tr -s "\"'\`[:space:];|&<>()=" '\n' <<<"$1" | grep -F -- "${2##*/}")
+  fi
+  printf '%s\n' "$2"
 }
 # pr_text_problem: why the PR text would fail, or nothing.
 pr_text_problem() {
@@ -173,7 +186,7 @@ pr_text_problem() {
   fi
   re="(^|[[:space:]])(--body-file|-F)(=|[[:space:]]+)(\"[^\"]*\"|'[^']*'|[^[:space:];|&]+)"
   if [[ $l1 =~ $re ]]; then
-    f=${BASH_REMATCH[4]//[\"\']/}
+    f=${BASH_REMATCH[4]//[\"\']/}; f=$(spelled_in "$pre" "$f")
     if [ "$f" = - ]; then body=$(heredoc_text "$seg") || return 0
     # A file named earlier in this command (cat > f <<EOF, sed -i ... f) is
     # not written yet: read the heredoc that writes it, or leave it to CI.
