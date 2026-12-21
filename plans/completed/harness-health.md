@@ -183,11 +183,11 @@ Done when: F1 is merged with `enforcement/test.sh` green.
 
 | Suite | Rating | Action |
 |---|---|---|
-| E1 Router | do | `plans/active/behavior-evals.md` phases 0-2: spike (gate EV-0), then about 12 string-match cases, run on Router PRs |
+| E1 Router | do | `plans/completed/behavior-evals.md` phases 0-2: spike (gate EV-0), then about 12 string-match cases, run on Router PRs |
 | E2 Reviewer | wait | Gate EV-3: `reviewer.md` changed 3 times since 2026-10-01; build only if E1 earns its cost |
 | E3 Text-only rules | wait | Gate EV-3, same |
 
-Done when: `plans/active/behavior-evals.md` is merged.
+Done when: `plans/completed/behavior-evals.md` is merged.
 
 ## 4. Open questions
 
@@ -226,7 +226,7 @@ Done when: `plans/active/behavior-evals.md` is merged.
 | 2026-11-02 | 1 | Release 2.9.3 (PR #118), same day as 2.9.2: the #116 pass never fired with ruff colour output or oxlint (found by project B) |
 | 2026-11-02 | 1 | Release 2.9.4 (PR #120), same day as 2.9.3: doctor requires a pinned Node/Python version (project A CI broke when `lts/*` moved to Node 26) |
 | 2026-11-02 | 1 | Release 2.9.5 (PR #122), same day as 2.9.4: bootstrap pins the project .venv python, not the first one on PATH |
-| 2026-11-02 | idea | Idea behavior-evals rated: Router suite in `plans/active/behavior-evals.md`; reviewer and text-only suites wait for gate EV-3 |
+| 2026-11-02 | idea | Idea behavior-evals rated: Router suite in `plans/completed/behavior-evals.md`; reviewer and text-only suites wait for gate EV-3 |
 | 2026-11-05 | 3 gate | HH-3 met: merged PRs since 10-01 with CI that ran: project B 129 of 152, project A 108 of 144. Left out: CI that never started (failed in 5 s or less, out of minutes): project B 23, project A 36. project A #125, #126 ran and failed, then merged (11-01) |
 | 2026-11-05 | 3 | Report per project written in phase 3 (owner "2. làm"); Q2 waits for the owner |
 | 2026-11-05 | 3 | Q2 answered: not a maintenance step; all phases done, plan moved to `plans/completed/` |

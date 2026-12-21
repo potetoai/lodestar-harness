@@ -73,7 +73,7 @@ the window.
 | 1 | `plans/completed/steady-1-own-cost.md` | Release rhythm, handoff, the harness's share of cost | yes (CI check, Q1) | closed 2026-12-09 |
 | 2 | `plans/active/steady-2-stop-hook.md` | Stop-hook repeats; a handoff-length note | yes | now (phase 0 reads only) |
 | 3 | `plans/active/steady-3-test-suite.md` | Split `enforcement/test.sh`, run one part, fixture guard | yes | after child 2's fix merges |
-| 4 | `plans/active/steady-4-subagent-cost.md` | Subagent cost, round 2: run counts and output | yes | phase 0 done 2026-11-19; owner picks idea I |
+| 4 | `plans/completed/steady-4-subagent-cost.md` | Subagent cost, round 2: run counts and output | yes | closed 2026-12-21 |
 | 5 | `plans/active/steady-5-task-cost.md` | Small-task cost, reads, base context, plugins | no | phase 0 now; plugin step after 2026-11-24 |
 | 6 | `plans/active/steady-6-project-fit.md` | Does it pay, per kind of project; run-time checks | no | 2026-12-09 (monthly count) |
 | 7 | `plans/completed/steady-7-plan-hygiene.md` | Project names out of tracked files; closed phases out of active plans | yes (local name check, Q3) | closed 2026-11-24 |
@@ -166,6 +166,7 @@ report." The agent routes the phase through the Router as usual.
 | 2026-12-08 | 4 | Idea L: tester changes files with Edit and Write only (#258) |
 | 2026-12-09 | 1 | Gate S1-3 met; owner closed the plan (this PR) |
 | 2026-12-09 | 6 | Idea B run: only B has a before; fix share 18% before, 10% two months after (#262) |
+| 2026-12-21 | 4 | K and L recounted: A's tester run about 13% cheaper; idea M dropped, owner closed the plan (this PR) |
 
 ## 9. Decision log
 

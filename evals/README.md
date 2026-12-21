@@ -1,7 +1,7 @@
 # Behavior evals
 
 Checks that an agent still behaves right after policy text changes. Plan:
-[behavior-evals](../plans/active/behavior-evals.md). Runs only on the
+[behavior-evals](../plans/completed/behavior-evals.md). Runs only on the
 owner's machine (it uses the owner's quota), never in CI.
 
 | Path | What |

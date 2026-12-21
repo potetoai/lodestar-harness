@@ -46,7 +46,7 @@ project, and a method for the faults reviews cannot see.
 | C | Run-health method (`skills/run-health.md`): for a scheduled job or outside data source, the job records what it expected and got (rows, freshness, finished or not) and one check tells the owner when a run is short, late or missing | Aims at the after-merge faults of project B's kind, which no review reads | **Do** if the 2026-12-09 count repeats the pattern (gate S6-1) |
 | D | A fault note in `.ai/project.md`: where this project's last faults came from (code, data, environment), kept by the 14-day maintenance from the feedback log | Lets the Router and reviewer aim checks; small | **Later**, after A shows the split per project |
 | E | Lighter review by default where the scorecard shows review catches little | Saves subagent runs; risk of missing the rare code fault; a per-project rule set drifts from "one standard" | **Later**, owner decides after two scorecards |
-| F | A control: the same small task set run with and without Lodestar | A true comparison; costs tokens every run and `plans/active/behavior-evals.md` already covers routing | **Drop** unless gate EV-3 there says evals earn their cost |
+| F | A control: the same small task set run with and without Lodestar | A true comparison; costs tokens every run and `plans/completed/behavior-evals.md` already covers routing | **Drop** unless gate EV-3 there says evals earn their cost |
 
 ## 4. Phases
 
