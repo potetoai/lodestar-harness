@@ -171,6 +171,9 @@ GitHub's runner and never use this):
    once, registers one runner per repo as a service, sets the repo variable
    `LODESTAR_RUNNER=self-hosted` that `ci.yml` reads, and on WSL keeps WSL
    running from each Windows logon. The repo needs template 2.9.19 or later.
+   A fine-grained GitHub token needs the repository permissions Variables and
+   Administration (both read and write). Without Variables the script does the
+   rest and prints the page where you set the variable by hand.
 3. Keep the machine awake while plugged in (Windows: Settings > System >
    Power > sleep "Never"). Asleep or off, CI waits in the queue.
 
@@ -178,7 +181,9 @@ When CI on this machine fails with "... not found" or "command not found",
 GitHub's runner had that tool and this machine lacks it: install it in the
 Linux/WSL (`sudo apt install -y <tool>`, for example `jq`,
 `openjdk-17-jdk`), then re-run the job. A long "Queued" means the runner is
-offline: check `systemctl status 'actions.runner*'` and that WSL runs.
+offline: check `systemctl status 'actions.runner*'` and that WSL runs. If WSL
+stopped, run step 2 again: it restores the Startup file that keeps WSL up
+(setting only the variable by hand does not).
 Unlike GitHub's runner, this machine keeps what earlier jobs left: a local
 database or service still running, files outside the checkout. A test that
 passes on GitHub but fails here on data it did not create assumed a fresh

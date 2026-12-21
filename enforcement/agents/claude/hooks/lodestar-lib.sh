@@ -160,18 +160,23 @@ branch_changed_files() {
 # under .ai/plans/completed/ (a finished plan's approval is spent, also after
 # the plan moves back to active/). Criteria not used up stay fresh, also
 # after another plan's round: each plan gets its own round.
-used_hashes() {
-  local c p cur r=${1:-HEAD}
+used_hashes() { used_table "${1:-HEAD}" | cut -d' ' -f2; }
+
+# The same as "<commit> <hash>" lines, the commit that used the hash up: the
+# lines whose commit revision X reaches are the ones used up by X, so one
+# table of HEAD answers for each commit of a branch (ci-checks.sh).
+used_table() {
+  local c p h cur r=${1:-HEAD}
   for c in $(git log --format=%H --grep='^Tests-First:' "$r" -- 2>/dev/null); do
     while IFS= read -r p; do
       [[ $p == .ai/plans/*.md ]] && plan_approved_at "$c" "$p" || continue
-      git show "$c:$p" 2>/dev/null | criteria_hash
+      h=$(git show "$c:$p" 2>/dev/null | criteria_hash) && echo "$c $h"
     done < <(git -c core.quotepath=off diff-tree --root --no-commit-id --name-only -r "$c")
   done
   while IFS= read -r p; do
     case $p in
       '>'*) cur=${p#>} ;;
-      *.md) git show "$cur:$p" 2>/dev/null | criteria_hash ;;
+      *.md) h=$(git show "$cur:$p" 2>/dev/null | criteria_hash) && echo "$cur $h" ;;
     esac
   done < <(git -c core.quotepath=off log --full-history --format='>%H' --name-only --diff-filter=AMR "$r" -- .ai/plans/completed 2>/dev/null)
 }

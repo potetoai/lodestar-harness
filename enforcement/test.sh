@@ -2563,6 +2563,27 @@ mkdir -p "$tmp/srbin"; printf '#!/bin/sh\necho "$*" >> "%s/gh.log"\n' "$tmp" > "
 PATH="$tmp/srbin:$PATH" bash "$srs" --off o/r >/dev/null
 t "runner script: --off deletes the repo variable" grep -q "variable delete LODESTAR_RUNNER -R o/r" "$tmp/gh.log"
 PATH="$tmp/srbin:$PATH" bash "$srs" --off o/r 2>&1 | grep -q "wsl --shutdown"; t "runner script: --off says how to stop WSL" [ $? = 0 ]
+# Set up again with a token that may not write variables: fake HOME (runner
+# registered), sudo, uname and gh; the script goes on, says how, exits 1.
+mkdir -p "$tmp/srhome/actions-runner/r" "$tmp/srbin2"
+touch "$tmp/srhome/actions-runner/r/.runner" "$tmp/srhome/actions-runner/r/.service" "$tmp/srhome/actions-runner-linux-x64-1.0.tar.gz"
+printf '#!/bin/sh\n[ "$1" = -m ] && echo x86_64 || echo Linux\n' > "$tmp/srbin2/uname"
+printf '#!/bin/sh\nexit 0\n' | tee "$tmp/srbin2/sudo" "$tmp/srbin2/make" "$tmp/srbin2/jq" >/dev/null
+cat > "$tmp/srbin2/gh" <<'EOF'
+#!/bin/sh
+case "$*" in
+  "repo view"*) echo PRIVATE ;;
+  *releases/latest*) echo v1.0 ;;
+  "variable set"*) [ -z "$FAKE_VAR403" ] || { echo "HTTP 403" >&2; exit 1; } ;;
+  *actions/runners*) echo "box-r online" ;;
+esac
+EOF
+chmod +x "$tmp/srbin2"/*
+sr() { env -u WSL_DISTRO_NAME HOME="$tmp/srhome" PATH="$tmp/srbin2:$PATH" bash "$srs" o/r 2>&1; }
+out=$(FAKE_VAR403=1 sr); rc=$?
+t "runner script: a 403 on the variable names the permission and the web page, and goes on" bash -c '[ $1 = 1 ] && grep -q "Variables: read and write" <<<"$2" && grep -q "o/r/settings/variables/actions" <<<"$2" && grep -q "box-r online" <<<"$2"' _ "$rc" "$out"
+out=$(sr); rc=$?
+t "runner script: a token that may write variables passes" bash -c '[ $1 = 0 ] && ! grep -q "By hand" <<<"$2"' _ "$rc" "$out"
 t "merge-pr: a billing stop points to running CI on this machine" grep -qF "Optional: run CI on this machine" "$here/agents/claude/hooks/merge-pr.sh"
 bash "$here/test-parity.sh" || failed=1
 [ $failed = 0 ] && echo "All tests passed." || { echo "Some tests failed."; exit 1; }
