@@ -284,6 +284,7 @@ fi
 
 # CI: right after a push GitHub may not list the checks yet; ask again.
 echo "merge-pr: waiting for CI on PR #$n ($oid)..."
+echo "merge-pr: if the repo runs CI on this machine (LODESTAR_RUNNER) and a job stays queued over 10 minutes, its runner is offline: Lodestar enforcement/setup-guide.md, 'Optional: run CI on this machine'."
 for try in 1 2 3 4 5 6; do
   out=$(gh pr checks "$n" --watch --interval 15 2>&1); rc=$?
   grep -qi 'no checks reported' <<<"$out" || break

@@ -145,14 +145,29 @@ else
   echo "✅ no new lint suppressions"
 fi
 
+# Step 3 asks about the same commits once per round, so each answer is kept:
+# without it a branch with 10 rounds took 50 minutes on Windows.
+declare -A round_valid=() round_fresh=()
+used_all="" used_ready=0
+is_round() {
+  [ -n "${round_valid[$1]-}" ] || { valid_tests_first "$1"; round_valid[$1]=$?; }
+  return "${round_valid[$1]}"
+}
+
 # A valid later round may revise old tests only with a fresh approval
 # (fresh_approval) for a plan it changes: approval cannot be reused, while
 # another plan's round in between does not use it up. Or the one test the
 # owner freshly approved to fix ("duyệt sửa test <path>", fresh_test_fixes),
 # compared with the preceding valid round.
 fresh_relock_approval() {
+  [ -n "${round_fresh[$1]-}" ] || { fresh_relock_check "$1"; round_fresh[$1]=$?; }
+  return "${round_fresh[$1]}"
+}
+fresh_relock_check() {
   local c=$1 p used
-  used=$(used_hashes "$c^")
+  [ $used_ready = 1 ] || { used_all=$(used_table HEAD); used_ready=1; }
+  used=$(awk 'NR == FNR { seen[$1]; next } $1 in seen { print $2 }' \
+    <(git rev-list "$c^" 2>/dev/null) <(printf '%s\n' "$used_all"))
   while IFS= read -r p; do
     [[ $p == .ai/plans/active/*.md ]] && plan_approved_at "$c" "$p" || continue
     git show "$c:.ai/approvals.log" 2>/dev/null |
@@ -164,7 +179,7 @@ fresh_relock_approval() {
 # 3. Tests-First commits carry an approved plan; locked tests stay unchanged.
 locked_ok=1
 for c in $(git log --reverse --format=%H --grep='^Tests-First:' "$from..HEAD"); do
-  if ! valid_tests_first "$c"; then
+  if ! is_round "$c"; then
     fail "Commit $(git log -1 --format='%h %s' "$c") is marked Tests-First but has no owner-approved plan change."
     echo "   A Tests-First commit must include the plan whose criteria the owner approved (.ai/approvals.log):"
     echo "   add the plan file to this same commit, not a later one (rules/testing.md, \"Tests-first mode\")."
@@ -175,7 +190,7 @@ for c in $(git log --reverse --format=%H --grep='^Tests-First:' "$from..HEAD"); 
   previous_round=$c
   for later in $(git rev-list --reverse "$c..HEAD"); do
     relock_ok=0 fixes=""
-    if valid_tests_first "$later"; then
+    if is_round "$later"; then
       fresh_relock_approval "$later" && relock_ok=1
       fixes=$(fresh_test_fixes "$later" "$previous_round")
       previous_round=$later
@@ -197,7 +212,7 @@ if base_round=$(active_tests_first "$from"); then
   previous_round=$base_round
   for later in $([ -n "$lock" ] && git rev-list --reverse "$from..HEAD"); do
     fixes=""
-    if valid_tests_first "$later"; then
+    if is_round "$later"; then
       fresh_relock_approval "$later" && { previous_round=$later; continue; }
       fixes=$(fresh_test_fixes "$later" "$previous_round")
       previous_round=$later
