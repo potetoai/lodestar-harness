@@ -128,7 +128,7 @@ and E2/E3 are dropped.
 
 | Gate | Measure (source) | Minimum | Check | Stop | Status |
 |---|---|---|---|---|---|
-| EV-3 More suites | Router suite runs in PRs that changed `router/ROUTER.md` (PR text `Lodestar evals:` lines), and how many found a drop that was fixed or text that was cut | 5 runs, at least 1 that changed a PR; count only runs after the phase 2 rule is merged (if it is not merged by the check day, log the count and set a new check day) | 2026-12-01 | 2026-12-22 | waiting (1 run, #235; 0 changed a PR) |
+| EV-3 More suites | Router suite runs in PRs that changed `router/ROUTER.md` (PR text `Lodestar evals:` lines), and how many found a drop that was fixed or text that was cut | 5 runs, at least 1 that changed a PR; count only runs after the phase 2 rule is merged (if it is not merged by the check day, log the count and set a new check day) | 2026-12-01 | 2026-12-22 | stopped 2026-12-21, one day early (1 run, #235; 0 changed a PR) |
 
 ## 6. Open questions (owner)
 
@@ -158,6 +158,7 @@ Questions 1-3 were decided on 2026-11-02; see the decision log.
 | 2026-11-02 | 1 | Router suite, 13 cases in `evals/router/`, PR #130: with Lodestar 13/13 (1.00), baseline 10/13 (mean delta +0.15), 860k tokens (opus, 1 run). Scores in `evals/router/scores.md`. Waits for owner approval before phase 2 |
 | 2026-11-04 | 2 | Owner go; when-to-run rule added to `AGENTS.md`, PR #138 |
 | 2026-12-01 | 3 | EV-3 check: 1 run (#235), none changed a PR; under the minimum, waits to the stop day 12-22 |
+| 2026-12-21 | 3 | Gate EV-3 stopped: still 1 run, none changed a PR; owner dropped E2 and E3 and closed the plan (this PR) |
 
 ## 9. Decision log
 
@@ -171,3 +172,4 @@ Questions 1-3 were decided on 2026-11-02; see the decision log.
 | 2026-11-02 | Case prompts list the workflow names and risk levels | The spike's baseline scored 0 only because it did not know the names; the arms should differ only in judgment |
 | 2026-11-02 | Case prompts state the project is onboarded (doctor passes) | The eval temp dir has no `doctor.sh`; without it Lodestar routes every case to ONBOARDING (Routing Rule 15) |
 | 2026-11-02 | 13 cases, not 12: one INDEPENDENT_COMPARE and one COMPLEX case besides the listed boundaries | Every workflow gets at least one case; 860k tokens stays under the 1.5M ceiling |
+| 2026-12-21 | Reviewer and text-only suites (E2, E3) dropped; the Router suite and its run rule stay | Gate EV-3 stopped under its minimum; owner agreed |

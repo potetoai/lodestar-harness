@@ -119,12 +119,14 @@ Done when: gate S4-1 is met or stopped and the owner has seen the count.
 | 2026-12-07 | 2 | Gate S4-1 counted, section 12 (#253); owner to choose close or idea J |
 | 2026-12-07 | 2 | Idea J read, section 13 (#254); owner to choose K, L, M or close |
 | 2026-12-08 | 2 | Idea K: tester brief, section 8 of ORCA-INTEGRATION and `agents/tester.md` (#257) |
-| 2026-12-08 | 2 | Idea L: `agents/tester.md`, Editing: Edit and Write only; owner to choose M or close (this PR) |
+| 2026-12-08 | 2 | Idea L: `agents/tester.md`, Editing: Edit and Write only; owner to choose M or close (#258) |
+| 2026-12-21 | 2 | K and L recounted in A, section 14; owner closed the plan (this PR) |
 
 ## 10. Decision log
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-21 | Idea M dropped, plan closed | Owner agreed; briefs with the batch line did not make shorter runs (section 14) |
 | 2026-12-08 | Do ideas K and L, one PR each; M waits | Owner chose K and L 2026-12-08 |
 | 2026-11-24 | Idea I done: Router Risk section, "data integrity" = stored real data lost or corrupted; correct computed output gets normal tests | Owner approved 2026-11-19; it rode the Router eval run of the PROTOTYPE fold (#235) |
 | 2026-11-19 | Phase 0 started before 2026-11-27, owner agreed | Gate counts were met. P5-c (critic limit) was decided on 2026-11-13, and data from 2026-11-14 is all under the new critic rule. P5-a (PROTOTYPE) has nothing to do with subagents |
@@ -248,3 +250,30 @@ Rating:
 | K | Section 8, tester brief: the test files, helpers and fixtures of the area to extend (paths, line ranges), the one-file test, lint and typecheck commands | **Do, owner decides**: targets the 26 calls of reading |
 | L | `agents/tester.md`, Editing: edit through Edit or Write only, never a Bash or Python script (the lint hook and `sensitive-gate.sh` see only those) | **Do, owner decides**: cuts late lint runs; same rule already holds for sensitive files |
 | M | A hook warns when an Agent brief lacks the batch line | **Wait**: try K and L first; a hook for one sentence is heavy |
+
+## 14. Recount of ideas K and L (project A, read 2026-12-21)
+
+Source: `scripts/usage-report.py --match` for A, and a one-off read of its
+tester runs, no model runs. Before is 2026-11-25 to 12-07, after is
+2026-12-08 to 12-21.
+
+| Measure | Before | After |
+|---|---|---|
+| Tester runs (report) | 27 | 18 |
+| Cost per run, median | 876k | 760k |
+| Calls per run, median (report) | 45 | 39 |
+| Tool calls per API call (report) | 1.42 | 1.82 |
+| Calls before the first edit, median (one-off read) | 21 | 18 |
+| Edits through Bash, estimated by pattern (one-off read) | 71, in 20 of 26 runs | 4, in 2 of 18 runs |
+
+What the numbers say:
+
+- L worked: edits through Bash nearly stopped.
+- A run costs about 13% less. K's target, reading before the first edit,
+  moved little. The sample is small and the tasks differ, so the saving is
+  not proven to come from K and L.
+- The batch line is in 7 of the 16 briefs whose text could be read. Those
+  runs were not shorter (median 39 calls, 19 without it), so idea M, a hook
+  that asks for the line, has no evidence behind it.
+
+Rating: M **Drop**. The owner agreed on 2026-12-21 and closed the plan.

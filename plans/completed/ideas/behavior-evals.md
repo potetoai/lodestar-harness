@@ -2,7 +2,7 @@
 
 > **Idea plan, rated.** Rated in `plans/completed/harness-health.md`
 > (2026-11-02, section "Rated idea: behavior evals"); built in
-> `plans/active/behavior-evals.md`, Router suite first.
+> `plans/completed/behavior-evals.md`, Router suite first.
 
 ## 1. Why
 
