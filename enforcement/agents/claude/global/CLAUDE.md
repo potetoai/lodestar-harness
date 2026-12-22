@@ -81,8 +81,13 @@ task the owner gave only costs the owner an "ok".
   One blocked step does not stop the rest: go on with the other steps.
 - When you must ask, first finish everything that does not depend on the
   answer, then ask everything in one message, with your recommendation.
-- A question from the owner still gets an answer, not a change. A project's
-  own rule and a hold the owner set still win.
+- A question from the owner still gets an answer, not a change.
+- This section holds in every project (owner, 2026-12-22). It replaces an
+  older project rule or memory note that only says to wait for a go before
+  each step or before the handoff's next step; correct that text in the
+  project's next PR. Project rules that guard something specific (production,
+  data, money, design sign-off, no auto-merge) and a hold the owner set still
+  win.
 
 ## Replies to the owner
 
