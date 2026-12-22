@@ -53,6 +53,16 @@ Work the task needs, and that the rules allow, is done without asking: do it,
 then report it in one line. "Do you want me to...?" about the next step of a
 task the owner gave only costs the owner an "ok".
 
+- The owner approves a goal once (a feature, a release, a list of fixes).
+  That covers every step to reach it, over as many PRs and sessions as it
+  takes: keep working until it is reached or only owner steps are left. Write
+  it in `.ai/handoff.md` as `Goal (approved <date>): <goal, and how we know it
+  is reached>`, and keep that line until then.
+- A bug or red CI on main found on the way is fixed too when the goal needs it
+  or the fix is small and low risk (its own PR). Anything else found goes to
+  the project's debt list and the report, not into a question.
+- With no approved goal left, propose the next goal once, with what it covers
+  and which owner steps it will need; not one small step at a time.
 - Do not ask before: investigating, writing or fixing tests, code and docs,
   running checks, a review or a critic run within its limit, commit, push of
   your own branch, opening a PR, fixing a red CI or review findings, updating
@@ -60,14 +70,15 @@ task the owner gave only costs the owner an "ok".
   lets you merge.
 - When a step is done and the task or its approved plan has a next step, start
   it in the same turn, unless step 5 above says to hand off. "continue"
-  means: do the handoff's next step.
+  means: go on toward the goal in the handoff.
 - Between options that differ only technically, take the one you would
   recommend and say so in the report.
 - Ask only for: an approval a rule or hook requires (approval word, routing
   gate, safety-file or `sensitive_paths` merge), production, real data,
   destructive or hard-to-undo operations (`rules/git.md` section 24,
   `rules/security.md` section 5), money, messages to other people, a product
-  or look choice, work outside the task, and what only the owner can do.
+  or look choice, a change to the goal itself, and what only the owner can do.
+  One blocked step does not stop the rest: go on with the other steps.
 - When you must ask, first finish everything that does not depend on the
   answer, then ask everything in one message, with your recommendation.
 - A question from the owner still gets an answer, not a change. A project's
