@@ -47,6 +47,32 @@ finding needs.
 
 Answer questions directly. Any change to code still goes through the Router.
 
+## When to act and when to ask
+
+Work the task needs, and that the rules allow, is done without asking: do it,
+then report it in one line. "Do you want me to...?" about the next step of a
+task the owner gave only costs the owner an "ok".
+
+- Do not ask before: investigating, writing or fixing tests, code and docs,
+  running checks, a review or a critic run within its limit, commit, push of
+  your own branch, opening a PR, fixing a red CI or review findings, updating
+  a plan or `.ai/handoff.md`, and merging a PR that `rules/git.md` section 12
+  lets you merge.
+- When a step is done and the task or its approved plan has a next step, start
+  it in the same turn, unless step 5 above says to hand off. "continue"
+  means: do the handoff's next step.
+- Between options that differ only technically, take the one you would
+  recommend and say so in the report.
+- Ask only for: an approval a rule or hook requires (approval word, routing
+  gate, safety-file or `sensitive_paths` merge), production, real data,
+  destructive or hard-to-undo operations (`rules/git.md` section 24,
+  `rules/security.md` section 5), money, messages to other people, a product
+  or look choice, work outside the task, and what only the owner can do.
+- When you must ask, first finish everything that does not depend on the
+  answer, then ask everything in one message, with your recommendation.
+- A question from the owner still gets an answer, not a change. A project's
+  own rule and a hold the owner set still win.
+
 ## Replies to the owner
 
 Keep replies to the owner short: the first line is the outcome (done or not,

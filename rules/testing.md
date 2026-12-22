@@ -219,9 +219,14 @@ automatically; when unsure, select it.
 
 **When a test or criterion turns out wrong mid-task** (a misread criterion,
 the owner changes their mind, a test that cannot work):
-1. The builder stops and tells the owner in plain words what is wrong.
-2. If the owner agrees, update the criteria in the plan and ask for the
-   approval word again. This opens a relock window: the tester may rewrite the
+1. The builder stops the build and notes in plain words what is wrong.
+2. When one fix is clearly right, update the criteria in the plan and run the
+   critic on the change (within its limit, `agents/critic.md`) without asking
+   first; then tell the owner what was wrong and what changed, and ask once,
+   for the approval word. When the fix is a real choice (what the product
+   does, how strict a limit is), or the critic limit is used up, ask the owner
+   before drafting. No test or code changes before the approval.
+   The approval opens a relock window: the tester may rewrite the
    locked tests. Only an approval given after the last `Tests-First:` round
    opens it; a copy of the approved plan, or criteria put back to a version
    approved before that round, do not. To go back to such a version, reword
