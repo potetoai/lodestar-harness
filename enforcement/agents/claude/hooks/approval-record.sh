@@ -13,8 +13,9 @@ cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 
 prompt=$(jq -r '.prompt // empty' | tr -d '\r')
 [ -n "$prompt" ] || exit 0
-# A message from another Claude session arrives as a prompt too; only the owner approves.
-grep -q '<cross-session-message' <<<"$prompt" && exit 0
+# A message from another Claude session, a subagent's hand-back or a task
+# notification arrives as a prompt too; only the owner approves.
+grep -qE '<(cross-session-message|agent-message|teammate-message|task-notification)([[:space:]>]|$)' <<<"$prompt" && exit 0
 low=${prompt,,}
 # Only a line that STARTS with the approval word approves: "để mình duyệt"
 # or "chờ duyệt" inside a line asks for approval, it does not give it. The
