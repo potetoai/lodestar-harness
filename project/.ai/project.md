@@ -287,6 +287,11 @@ what cannot be undone: money, passwords, real data. To turn it on, the owner
 approves a PR that adds the key at the start of a line, for example
 `owner_only_paths: []` or the key followed by `  - path/or/glob` items.
 
+Optional: `plan_approval`. Without it, the owner types the approval word for
+each high-risk plan. To let a clean critic review approve plans instead, the
+owner approves a PR that adds `plan_approval: critic` at the start of a line
+(`rules/testing.md`, "Critic approval").
+
 ### External Services
 
 [External services and constraints]

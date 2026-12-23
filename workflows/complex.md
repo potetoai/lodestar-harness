@@ -85,7 +85,9 @@ decision and decomposition to the user and get approval.
 Parallel workers are the most expensive and hardest-to-reverse step. A wrong
 plan multiplies across every worker. Require approval when the task is high
 risk, changes architecture, or spawns three or more parallel workers. For lower
-stakes, state the plan and proceed unless the user objects.
+stakes, state the plan and proceed unless the user objects. A project with
+`plan_approval: critic` proceeds on a clean critic review instead
+(`rules/testing.md`, "Critic approval").
 
 ### Phase 5 — Parallel Implementation
 

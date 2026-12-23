@@ -45,11 +45,15 @@ Blocked: $f is in sensitive_paths, so this task runs in tests-first mode.
    approval word ("duyệt" when owner_language is vi, else "approve").
    A hook records that approval; you cannot record it yourself. If you edit the
    criteria after that, the owner must approve again.
+   With "plan_approval: critic" in .ai/project.md on the default branch, a clean critic
+   review approves instead: bash .claude/hooks/plan-approve.sh <plan>
 3. Write failing tests and list them in .ai/test-lock. Then change this file.
 EOF
   exit 2
 fi
-grep -q '^No-Test-Reason:' "$plan" && exit 0
+# Skipping tests needs the owner: a critic's approval does not cover it.
+grep -q '^No-Test-Reason:' "$plan" &&
+  ! critic_approved_only "$(criteria_hash < "$plan")" < .ai/approvals.log && exit 0
 if [ ! -s .ai/test-lock ]; then
   cat >&2 <<EOF
 Blocked: $f is in sensitive_paths. The plan is approved ($plan), but no tests are locked yet.

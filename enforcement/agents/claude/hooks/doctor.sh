@@ -77,7 +77,7 @@ registered() {
 }
 has_hooks() {
   local h f=.claude/settings.json
-  for h in lodestar-lib lint-file verify-before-stop protect-tests locked-tests sensitive-gate guard-install approval-record critic-limit feedback-check ci-checks merge-pr pre-push; do [ -f ".claude/hooks/$h.sh" ] || return 1; done
+  for h in lodestar-lib lint-file verify-before-stop protect-tests locked-tests sensitive-gate guard-install approval-record plan-approve critic-limit feedback-check ci-checks merge-pr pre-push; do [ -f ".claude/hooks/$h.sh" ] || return 1; done
   registered $f PreToolUse 'Edit|Write|MultiEdit|NotebookEdit' 'protect-tests\.sh' 'sensitive-gate\.sh' &&
     registered $f PreToolUse 'Bash|PowerShell' 'guard-install\.sh' &&
     registered $f PreToolUse 'Agent|Task|SendMessage' 'critic-limit\.sh' &&

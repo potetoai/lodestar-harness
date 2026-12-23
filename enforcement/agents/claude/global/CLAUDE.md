@@ -73,6 +73,9 @@ task the owner gave only costs the owner an "ok".
   means: go on toward the goal in the handoff.
 - Between options that differ only technically, take the one you would
   recommend and say so in the report.
+- In a project with `plan_approval: critic` in `.ai/project.md`, a clean
+  critic review approves a plan's criteria and its route
+  (`rules/testing.md`, "Critic approval"): do not ask for the approval word.
 - Ask only for: an approval a rule or hook requires (approval word, routing
   gate, safety-file or `sensitive_paths` merge), production, real data,
   destructive or hard-to-undo operations (`rules/git.md` section 24,

@@ -119,7 +119,8 @@ for c in $(git rev-list --reverse --no-merges "$from..HEAD"); do
   lock=$(git show "$c^:.ai/test-lock" 2>/dev/null | lock_paths)
   while IFS= read -r p; do
     [[ $p == .ai/plans/active/*.md ]] && plan_approved_at "$c^" "$p" || continue
-    grep -qxF -- "$p" <<<"$before" && git show "$c^:$p" | grep -q '^No-Test-Reason:' && { ok=1; break; }
+    grep -qxF -- "$p" <<<"$before" && git show "$c^:$p" | grep -q '^No-Test-Reason:' &&
+      ! git show "$c^:.ai/approvals.log" 2>/dev/null | critic_approved_only "$(git show "$c^:$p" | criteria_hash)" && { ok=1; break; }
     [ -n "$lock" ] && grep -qixFf <(printf '%s\n' "$lock") <<<"$before" && { ok=1; break; }
   done < <(git -c core.quotepath=off ls-tree --name-only "$c^" .ai/plans/active/ 2>/dev/null)
   if [ $ok = 0 ]; then
@@ -246,7 +247,11 @@ while IFS= read -r f; do
   crit=$(git show "$r:$f" | criteria_lines)
   [ -n "$crit" ] || continue
   when=$(git show HEAD:.ai/approvals.log 2>/dev/null | tr -d '\r' | grep -E "[[:space:]]$h\$" | head -n1 | cut -d' ' -f1-2)
-  if [ -n "$when" ]; then status="✅ The owner approved exactly these criteria at $when"
+  byowner=$(git show HEAD:.ai/approvals.log 2>/dev/null | tr -d '\r' | grep -E "[[:space:]]$h\$" | grep -vE '^[^ ]+ [^ ]+\+critic ' | head -n1 | cut -d' ' -f1-2)
+  if [ -n "$when" ] && [ -z "$byowner" ]; then
+    status="🤖 Approved by a clean critic review at ${when%+critic}, not by the owner (plan_approval: critic)"
+    critic_mode "$from" || fail "The criteria of $f have only the critic's approval, but .ai/project.md on the base branch has no 'plan_approval: critic'. Ask the owner to approve them."
+  elif [ -n "$when" ]; then status="✅ The owner approved exactly these criteria at $byowner"
   else status="❌ Not approved by the owner, or changed after approval"; fi
   summary+=$(printf '### Acceptance criteria: `%s`\n%s\n\n%s\n\n' "$f" "$status" "$crit")$'\n\n'
 done < <(pr_plans)

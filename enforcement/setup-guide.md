@@ -277,7 +277,7 @@ files became yours when it created them.
 2. `[managed]` hook scripts and CI:
 
    ```bash
-   cd .claude/hooks && rm -f lodestar-lib.sh lint-file.sh verify-before-stop.sh protect-tests.sh locked-tests.sh sensitive-gate.sh guard-install.sh approval-record.sh critic-limit.sh feedback-check.sh ci-checks.sh doctor.sh merge-pr.sh pre-push.sh reminder-lib.sh codex-owner.jq codex-hook.sh codex-patch.jq && cd ../..
+   cd .claude/hooks && rm -f lodestar-lib.sh lint-file.sh verify-before-stop.sh protect-tests.sh locked-tests.sh sensitive-gate.sh guard-install.sh approval-record.sh plan-approve.sh critic-limit.sh feedback-check.sh ci-checks.sh doctor.sh merge-pr.sh pre-push.sh reminder-lib.sh codex-owner.jq codex-hook.sh codex-patch.jq && cd ../..
    git rm .github/workflows/ci.yml   # or keep it as your own CI
    ```
 

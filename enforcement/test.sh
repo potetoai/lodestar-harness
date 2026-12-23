@@ -1166,6 +1166,55 @@ rm "$p/.ai/approvals.log"
 for m in "duyệt gì thế" "Duyệt gì?" "approve what" "duyệt rồi à?"; do
   out=$(rec "$m"); t "approval hook records no question: $m" bash -c '[ ! -s "$2" ] && grep -q "reads as a question" <<<"$1"' _ "$out" "$p/.ai/approvals.log"
 done
+# 10b2. plan-approve.sh: a clean critic review approves criteria, only where
+# the owner merged "plan_approval: critic" on the default branch.
+q=$tmp/critok; mkdir -p "$q/.claude/hooks" "$q/.ai/plans/active" "$q/src"; git -C "$q" init -q
+git -C "$q" config user.email t@t; git -C "$q" config user.name t; git -C "$q" config core.autocrlf false
+cp "$here/agents/claude/hooks/"{lodestar-lib,sensitive-gate,plan-approve}.sh "$q/.claude/hooks/"
+pa() { (cd "$q" && CLAUDE_PROJECT_DIR=$q bash .claude/hooks/plan-approve.sh "${1:-.ai/plans/active/x.md}" 2>&1); }
+qmain() { printf '%b' "$1" > "$q/.ai/project.md"; git -C "$q" add .ai/project.md; git -C "$q" commit -qm p --allow-empty; git -C "$q" update-ref refs/remotes/origin/main HEAD; }
+qplan() { mkdir -p "$q/.ai/plans/active"; printf '# Plan\n%b\n## Acceptance criteria\n- [ ] %s\n\n## Criteria review\n%b\n- Reviewed criteria: HASH\n\n## Steps\n' "${3:-}" "$1" "$2" > "$q/.ai/plans/active/x.md"
+  sedi "s/HASH/$(. "$here/agents/claude/hooks/lodestar-lib.sh"; criteria_hash < "$q/.ai/plans/active/x.md")/" "$q/.ai/plans/active/x.md"; }
+qlog=$q/.ai/approvals.log
+sens='sensitive_paths:\n  - src/\n'; run1='- Run 1 (full, 2026-12-23): all read.'
+qmain "$sens"; qplan a "$run1"
+out=$(pa); t "plan-approve: off by default" bash -c '[ $1 = 1 ] && [ ! -s "$2" ] && grep -q "Ask the owner" <<<"$3"' _ $? "$qlog" "$out"
+printf 'plan_approval: critic\n' >> "$q/.ai/project.md"
+pa >/dev/null; t "plan-approve: the key in the working copy only does not count" bash -c '[ $1 = 1 ] && [ ! -s "$2" ]' _ $? "$qlog"
+qmain "plan_approval: owner\n$sens"; pa >/dev/null; t "plan-approve: another value does not count" [ $? = 1 ]
+qmain "plan_approval: critic   # owner, 2026-12-23\r\n$sens"
+qplan a '- No findings.'; pa >/dev/null; t "plan-approve: refuses a plan with no critic run" [ $? = 1 ]
+qplan a "$run1"; sedi 's/^- \[ \] a$/- [ ] changed/' "$q/.ai/plans/active/x.md"
+pa >/dev/null; t "plan-approve: refuses criteria changed after the review" [ $? = 1 ]
+for f in '- MAJOR AC1: gap; left to the owner (run limit)' '- **BLOCKER AC1**: gap; kept, because fine' '- MAJOR AC1: gap; not fixed' \
+  '- MAJOR AC1: gap;\n  fix proposed' '- `MAJOR` gap'; do
+  qplan a "$run1\n$f"; pa >/dev/null; t "plan-approve: refuses an open finding: $f" [ $? = 1 ]
+done
+qplan a "$run1" 'No-Test-Reason: none\n'; pa >/dev/null; t "plan-approve: refuses a plan that skips tests" [ $? = 1 ]
+pa ../x.md >/dev/null; t "plan-approve: refuses a path outside active plans" [ $? = 1 ]
+t "plan-approve: no refusal wrote to the log" [ ! -s "$qlog" ]
+qgate() { (cd "$q" && CLAUDE_PROJECT_DIR=$q bash .claude/hooks/sensitive-gate.sh <<<"{\"tool_input\":{\"file_path\":\"$(native "$q/src/a.py")\"}}" 2>&1); }
+qplan a "$run1\n- MAJOR AC1: gap;\n  fixed\n- MINOR AC1: words; left to the owner (run limit)"
+pa >/dev/null; t "plan-approve: records a clean review, marked as the critic's" bash -c '[ $1 = 0 ] && grep -qE "^[0-9-]+ [0-9:]+\+critic .ai/plans/active/x.md [0-9a-f]{40}$" "$2"' _ $? "$qlog"
+pa >/dev/null; t "plan-approve: does not record the same criteria twice" [ "$(wc -l < "$qlog")" -eq 1 ]
+out=$(qgate); t "plan-approve: the sensitive gate accepts the plan and still wants locked tests" grep -q "no tests are locked yet" <<<"$out"
+sedi 's/^# Plan$/# Plan\nNo-Test-Reason: later/' "$q/.ai/plans/active/x.md"
+qgate >/dev/null; t "plan-approve: No-Test-Reason added after a critic's approval opens nothing" [ $? = 2 ]
+climit() { (cd "$q" && . .claude/hooks/lodestar-lib.sh && critic_limit .ai/plans/active/x.md); }
+t "critic limit is 5 with plan_approval: critic, and its approvals add none" [ "$(climit)" = 5 ]
+echo "2026-12-23 10:00 .ai/plans/active/x.md $(printf 'a%.0s' {1..40})" >> "$qlog"; t "an owner approval still adds one critic run" [ "$(climit)" = 6 ]
+qmain "$sens"; t "critic limit is 3 plus owner approvals without the key" [ "$(climit)" = 4 ]
+# CI: the critic's approval counts only when the base branch has the key.
+cp "$here/agents/claude/hooks/ci-checks.sh" "$q/.claude/hooks/"; rm "$qlog"
+for k in 'plan_approval: critic\n' ''; do
+  qmain "$k$sens"; git -C "$q" checkout -q -B base; git -C "$q" checkout -q -B work
+  qplan "ci $k" "$run1"; h=$(. "$here/agents/claude/hooks/lodestar-lib.sh"; criteria_hash < "$q/.ai/plans/active/x.md")
+  echo "2026-12-23 10:00+critic .ai/plans/active/x.md $h" > "$qlog"; git -C "$q" add -f .ai; git -C "$q" commit -qm plan
+  out=$(cd "$q" && bash .claude/hooks/ci-checks.sh base 2>&1); rc=$?
+  if [ -n "$k" ]; then t "PR: CI names the critic, not the owner, as approver" bash -c '[ $1 = 0 ] && grep -q "not by the owner" <<<"$2" && ! grep -q "owner approved exactly" <<<"$2"' _ $rc "$out"
+  else t "PR: a critic approval without the key on the base branch fails" bash -c '[ $1 = 1 ] && grep -q "only the critic" <<<"$2"' _ $rc "$out"; fi
+  git -C "$q" checkout -q base
+done
 # No plan named: a branch that changes active plans approves only those.
 r=$tmp/apprbr; mkdir -p "$r/.claude/hooks" "$r/.ai/plans/active"; cp "$here/agents/claude/hooks/lodestar-lib.sh" "$r/.claude/hooks/"
 for n in x y; do cp "$p/.ai/plans/active/x.md" "$r/.ai/plans/active/$n.md"; done; echo '- [ ] b' >> "$r/.ai/plans/active/y.md"
