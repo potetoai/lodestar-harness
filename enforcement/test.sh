@@ -634,7 +634,9 @@ t "context nudge silent below the threshold (last usage counts)" bash -c '[ $1 =
 used 209000
 out=$(nudge 2>&1); rc=$?
 t "context nudge speaks past the threshold" bash -c '[ $1 = 2 ] && grep -q "handoff.md" <<<"$2" && grep -q "/clear" <<<"$2"' _ "$rc" "$out"
-used 250000
+t "context nudge tells the session to stop, also with goal work left" bash -c 'grep -q "^STOP soon" <<<"$1" && grep -q "also when the goal has work left" <<<"$1"' _ "$out"
+used 219000; nudge 2>/dev/null; t "context nudge comes back 10k later" [ $? = 2 ]
+used 221000
 out=$(nudge 2>&1); rc=$?
 t "context nudge speaks once per step" bash -c '[ $1 = 0 ] && [ -z "$2" ]' _ "$rc" "$out"
 used 310000
@@ -1318,6 +1320,28 @@ rec "duyệt v" >/dev/null; t "the same plan with a filled criteria review is re
 sedi '/^## Criteria review/,$d' "$p/.ai/plans/active/x.md"
 t "a plan approved before the critic existed stays approved" bash -c 'cd "$1" && . .claude/hooks/lodestar-lib.sh && plan_approved_now .ai/plans/active/x.md' _ "$p"
 t "the plan template has no criteria to approve" bash -c '. "$1/agents/claude/hooks/lodestar-lib.sh" && [ -z "$(criteria_hash < "$1/project/.ai/plans/TEMPLATE.md")" ]' _ "$here"
+
+# 10b3. The session is open in one worktree, the work is in another: the
+# approval goes to the one worktree that holds what the owner named.
+w1=$tmp/wtmain; mkdir -p "$w1/.claude/hooks" "$w1/.ai"; cp "$here/agents/claude/hooks/lodestar-lib.sh" "$w1/.claude/hooks/"
+wg() { git -C "$1" -c user.name=t -c user.email=t@t -c core.autocrlf=false "${@:2}"; }
+wg "$w1" init -q -b main; echo tests/old.py > "$w1/.ai/test-lock"; wg "$w1" add -A; wg "$w1" commit -qm base
+wrec() { CLAUDE_PROJECT_DIR=$w1 bash "$here/agents/claude/hooks/approval-record.sh" <<<"{\"prompt\":\"$1\"}"; }
+wplan() { mkdir -p "$1/.ai/plans/active"; printf '# Plan\n\n## Acceptance criteria\n- [ ] a\n\n## Criteria review\n- No findings.\n\n## Steps\n' > "$1/.ai/plans/active/$2.md"; stamp "$1/.ai/plans/active/$2.md"; }
+for n in 2 3; do wg "$w1" worktree add -q "$tmp/wt$n" -b "w$n"; done
+wplan "$tmp/wt2" store; { seq -f 'tests/old%g.py' 300; echo tests/ks_fixture.py; } > "$tmp/wt2/.ai/test-lock"
+out=$(wrec "duyệt sửa test tests/ks_fixture.py")
+t "worktrees: a test locked in one other worktree is approved there" bash -c 'grep -q " test-fix tests/ks_fixture.py$" "$1/.ai/approvals.log" && [ ! -e "$2/.ai/approvals.log" ] && grep -q "wt2" <<<"$3"' _ "$tmp/wt2" "$w1" "$out"
+out=$(wrec "duyệt store")
+t "worktrees: a plan active in one other worktree is approved there" bash -c 'grep -qE " .ai/plans/active/store.md [0-9a-f]{40}$" "$1/.ai/approvals.log" && [ ! -e "$2/.ai/approvals.log" ]' _ "$tmp/wt2" "$w1"
+rm "$tmp/wt2/.ai/approvals.log"
+wrec "duyệt" >/dev/null; wrec "duyệt sửa test tests/none.py" >/dev/null
+t "worktrees: an approval that names nothing there records nothing" bash -c '[ ! -e "$1/.ai/approvals.log" ] && [ ! -e "$2/.ai/approvals.log" ]' _ "$tmp/wt2" "$w1"
+wplan "$tmp/wt3" store; cp "$tmp/wt2/.ai/test-lock" "$tmp/wt3/.ai/test-lock"
+out=$(wrec "duyệt sửa test tests/ks_fixture.py")
+t "worktrees: locked in two others, nothing is recorded and both are named" bash -c '[ ! -e "$1/.ai/approvals.log" ] && [ ! -e "$2/.ai/approvals.log" ] && grep -q "2 others" <<<"$3"' _ "$tmp/wt2" "$tmp/wt3" "$out"
+wplan "$w1" store; wrec "duyệt store" >/dev/null
+t "worktrees: a plan in this worktree is approved here, not in the others" bash -c 'grep -q "store.md" "$1/.ai/approvals.log" && [ ! -e "$2/.ai/approvals.log" ]' _ "$w1" "$tmp/wt2"
 
 # 11. lint-file hook: a new suppression needs a reason.
 p=$tmp/hooks

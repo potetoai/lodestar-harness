@@ -109,6 +109,42 @@ named_in_prompt() {
   grep -qE "(^|[^[:alnum:]-])($full|$short)([^[:alnum:]-]|\$)" <<<"$own"
 }
 
+fixre='^(duyệt|duyet|approve|approved)[[:space:]]+((sửa|sua|fix)[[:space:]]+([0-9]+[[:space:]]+)?tests?|tests?[[:space:]]+fix(es)?)([^[:alnum:]_-]|$)'
+
+# The session may be open in one worktree while the work is in another (the
+# owner on the phone cannot switch folders). When the message names a locked
+# test or an active plan that is not in this worktree, but in exactly one
+# other worktree of the repo, the approval is recorded there.
+fixnamed=$(grep -E "$fixre" <<<"$own" | sed -E "s/$fixre/ /" | tr ",;\`\"'[:blank:]\n" ' ' | sed -E 's/[.:]( |$)/ /g')
+named_here() {
+  local p
+  # One awk pass: a lock may list hundreds of tests.
+  if [ -n "$fixnamed" ] && [ -s .ai/test-lock ] &&
+     lock_paths < .ai/test-lock | tr '[:upper:]' '[:lower:]' | awk -v names="$fixnamed" '
+       BEGIN { n = split(names, a, " "); for (i = 1; i <= n; i++) want[a[i]] }
+       { b = $0; sub(/.*\//, "", b); c = b; sub(/\..*/, "", c); if ($0 in want || b in want || c in want) hit = 1 }
+       END { exit !hit }'; then
+    lock_active && return 0
+  fi
+  for p in .ai/plans/active/*.md; do [ -f "$p" ] && named_in_prompt "$p" && return 0; done
+  return 1
+}
+if ! named_here; then
+  top=$(git rev-parse --show-toplevel 2>/dev/null) others=()
+  while IFS= read -r wt; do
+    [ "$wt" != "$top" ] && [ -d "$wt/.ai" ] && (cd "$wt" && named_here) && others+=("$wt")
+  done < <(git worktree list --porcelain 2>/dev/null | tr -d '\r' | sed -n 's/^worktree //p')
+  if [ ${#others[@]} = 1 ]; then
+    cd "${others[0]}" || exit 0
+    echo "Lodestar: what the owner named is not in this worktree but in ${others[0]}; the lines below are about that worktree."
+  elif [ ${#others[@]} -gt 1 ]; then
+    echo "Lodestar: what the owner named is not in this worktree but in ${#others[@]} others, so nothing was recorded:"
+    printf '  %s\n' "${others[@]}"
+    echo "Ask the owner to type the approval in a session opened in the right one."
+    exit 0
+  fi
+fi
+
 # "duyệt #243" or "duyệt PR 243" (no "merge") approves that PR or its
 # result, never a plan's criteria: record nothing and ask for no critic run,
 # unless the line also names an active plan. A bare "#2" counts only right
@@ -143,7 +179,6 @@ fi
 # and lists the lines. A message that names no locked test but names an
 # active plan ("approve fix tests for plan login") goes on to the plan
 # approval below.
-fixre='^(duyệt|duyet|approve|approved)[[:space:]]+((sửa|sua|fix)[[:space:]]+([0-9]+[[:space:]]+)?tests?|tests?[[:space:]]+fix(es)?)([^[:alnum:]_-]|$)'
 if grep -qE "$fixre" <<<"$own" && [ -s .ai/test-lock ] && lock_active; then
   # A path listed twice (a later round locks it again) is one test.
   mapfile -t lockp < <(lock_paths < .ai/test-lock | awk '!seen[tolower($0)]++')
