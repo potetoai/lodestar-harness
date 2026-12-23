@@ -668,6 +668,7 @@ t "auto-clear: two stops in one turn clear once" [ "$(wc -l < "$ac/sent")" -eq 1
 fresh; touch "$ac/busy"; acr auto-clear.sh <<<"$(acin)"; sleep 1; start clear other; rm "$ac/busy"
 for _ in $(seq 1 60); do [ -s "$ac/flag.last" ] && break; sleep 0.1; done
 t "auto-clear leaves a session alone that replaced the one that ended" held "the terminal runs another"; start startup ac
+start startup nested; acstop; t "auto-clear: a nested claude -p does not hold its parent" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
 AC_SOURCE=screen-unavailable acstop; t "auto-clear needs a readable screen" held "text in the input box, or"
 LODESTAR_SKIP_HOOKS=1 acstop 10; t "auto-clear off with LODESTAR_SKIP_HOOKS" nosend
 fresh; acr auto-clear.sh <<<"$(acin | jq -c '.agent_id = "a1"')"; sleep 1; t "auto-clear ignores a subagent" nosend
@@ -686,6 +687,7 @@ rm "$ac/p/.ai/handoff.md"; acstop; t "auto-clear needs a handoff" held "no hando
 rm -r "$ac/state"
 out=$(acr context-nudge.sh <<<"$(acin)" 2>&1)
 t "auto-clear on: the reminder names the marker" grep -q "alone: Lodestar: auto-clear$" <<<"$out"
+t "auto-clear on: the reminder keeps an answer to the owner on the screen" grep -q "answers something the owner asked" <<<"$out"
 acr auto-clear.sh off >/dev/null; t "auto-clear switches off" [ ! -e "$ac/flag" ]
 t "auto-clear off gives the prompt suggestions back" jq -e 'has("promptSuggestionEnabled") | not' "$ac/settings.json"
 t "global install adds auto-clear once per event" jq -e '([.hooks.Stop[].hooks[].command | select(test("auto-clear.sh\"$"))] | length == 1) and ([.hooks.SessionStart[] | .hooks[].command | select(test("auto-clear.sh\" --started$"))] | length == 1)' "$s"
