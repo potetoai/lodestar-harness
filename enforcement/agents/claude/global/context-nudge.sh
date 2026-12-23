@@ -33,7 +33,8 @@ if [ -n "$agent" ]; then
   [ -r "$transcript" ] && [ -s "$transcript" ] || exit 0
 fi
 
-# A finished task is the natural point for a fresh session. Seen from state:
+# After a merge the handoff must be current; a fresh session is due only when
+# the approved goal is reached (the owner, 2026-12-23). Seen from state:
 # merge-pr.sh (the only way an agent merges) leaves a marker in the project's
 # git folder of its worktree after a merge. The first main-session hook there takes it,
 # so it speaks once; a subagent leaves it for its dispatcher.
@@ -46,12 +47,11 @@ if [ -z "$agent" ] && gd=$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --git-dir
     close="git rm it, one row in .ai/plans/completed.md"
     [ -f "${CLAUDE_PROJECT_DIR:-.}/.ai/plans/completed.md" ] || close="git mv it to .ai/plans/completed/"
     cat >&2 <<EOF
-A task just finished (${finished:-a PR merged}). This is the point for a fresh session: every turn re-reads the whole context.
-- Finish the step you are on; do not start a new task in this session.
+A PR just finished (${finished:-a PR merged}).
 - A plan this PR finished leaves .ai/plans/active/: $close (a small PR if not done in this one).
-- Overwrite .ai/handoff.md (short, English: state, open items, next step, do-not-do, and the "Lodestar route:" line of work in progress).
-- Tell the owner, in their language: the task is done; type /clear, then "continue" or the next task.
-If the owner already asked for more in this turn, finish that first, then say it.
+- Overwrite .ai/handoff.md (short, English: state, open items, next step, do-not-do, the "Goal" line, and the "Lodestar route:" line of work in progress).
+- The approved goal still has work you can do: go on with its next step in this session; do not ask the owner for /clear.
+- The goal is reached, or there is none: finish what the owner asked for in this turn, then tell them, in their language: it is done; type /clear, then "continue" or the next task.
 EOF
     exit 2
   fi

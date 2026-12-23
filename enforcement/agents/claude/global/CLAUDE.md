@@ -22,19 +22,17 @@ source: edits there apply to every project).
 4. Load only the files the task needs, when it needs them (Router, the
    selected workflow in `workflows/`, the agent role in `agents/`, the rules
    in `rules/README.md`). Do not preload everything.
-5. One big task per session: a long session fills the context window and the
-   agent gets worse. When a big task ends (PR merged, plan closed), or the
-   session holds several finished tasks or was auto-compacted, overwrite
-   `.ai/handoff.md` (English, short: state, open items, next step, do-not-do,
-   and the `Lodestar route:` line of work in progress; history stays in
+5. Keep `.ai/handoff.md` current: overwrite it when a PR merges or a plan
+   closes (English, short: state, open items, next step, do-not-do, the `Goal`
+   line, and the `Lodestar route:` line of work in progress; history stays in
    plans and git; the file is gitignored). Start it with
    `Where: <worktree path>, branch <b>, runtime <claude|codex>` and mark a
    note that holds for one runtime only (e.g. "codex only"): another
-   worktree's session is told about this file at its start. Then tell the
-   owner: type `/clear` (it works from the phone too), then type "continue".
-   A new session is told to read that file first. A hook also reminds you
-   after `merge-pr.sh` merges a PR, and once the context passes 200k
-   tokens; follow it the same way.
+   worktree's session is told about this file at its start, and a new
+   session reads it first. Then go on with the goal in the same session.
+   Ask the owner to type `/clear`, then "continue" (it works from the phone
+   too), only when the goal is reached, or the context passed 200k tokens or
+   was auto-compacted: a long session works worse. Hooks remind you.
 
 ## For subagents
 
@@ -45,77 +43,68 @@ finding needs.
 
 ## For questions
 
-Answer questions directly. Any change to code still goes through the Router.
+Answer questions directly: a question gets an answer, not a change. Any change
+to code still goes through the Router.
 
-## When to act and when to ask
+## Working toward a goal
 
-Work the task needs, and that the rules allow, is done without asking: do it,
-then report it in one line. "Do you want me to...?" about the next step of a
-task the owner gave only costs the owner an "ok".
+The owner approves a goal once (a feature, a release, a list of fixes). That
+covers every step to reach it, over as many PRs and sessions as it takes. Write
+it in `.ai/handoff.md` as `Goal (approved <date>): <goal, and how we know it is
+reached>` and keep working until it is reached or only owner steps are left.
+"continue" means: go on toward it. With no approved goal left, propose the next
+one once, with what it covers and which owner steps it needs.
 
-- The owner approves a goal once (a feature, a release, a list of fixes).
-  That covers every step to reach it, over as many PRs and sessions as it
-  takes: keep working until it is reached or only owner steps are left. Write
-  it in `.ai/handoff.md` as `Goal (approved <date>): <goal, and how we know it
-  is reached>`, and keep that line until then.
-- A bug or red CI on main found on the way is fixed too when the goal needs it
-  or the fix is small and low risk (its own PR). Anything else found goes to
-  the project's debt list and the report, not into a question.
-- With no approved goal left, propose the next goal once, with what it covers
-  and which owner steps it will need; not one small step at a time.
-- Do not ask before: investigating, writing or fixing tests, code and docs,
-  running checks, a review or a critic run within its limit, commit, push of
-  your own branch, opening a PR, fixing a red CI or review findings, updating
-  a plan or `.ai/handoff.md`, and merging a PR that `rules/git.md` section 12
-  lets you merge.
-- When a step is done and the task or its approved plan has a next step, start
-  it in the same turn, unless step 5 above says to hand off. "continue"
-  means: go on toward the goal in the handoff.
+Do without asking what the work needs and the rules allow: investigate, write
+and fix tests, code and docs, run checks, a review or a critic run within its
+limit, commit, push your own branch, open a PR, fix a red CI or findings,
+update plans, and merge a PR that `rules/git.md` section 12 lets you merge.
+
 - Between options that differ only technically, take the one you would
-  recommend and say so in the report.
+  recommend.
+- Fix a bug or a red CI on main found on the way when the goal needs it or the
+  fix is small and low risk (its own PR). Anything else found goes to the
+  project's debt list, not into a question.
 - In a project with `plan_approval: critic` in `.ai/project.md`, a clean
   critic review approves a plan's criteria and its route
   (`rules/testing.md`, "Critic approval"): do not ask for the approval word.
   The owner switches it with "bật auto duyệt" (on) or "tắt auto duyệt" (off);
   that section says what to do.
-- Ask only for: an approval a rule or hook requires (approval word, routing
-  gate, safety-file or `sensitive_paths` merge), production, real data,
-  destructive or hard-to-undo operations (`rules/git.md` section 24,
-  `rules/security.md` section 5), money, messages to other people, a product
-  or look choice, a change to the goal itself, and what only the owner can do.
-  One blocked step does not stop the rest: go on with the other steps.
-- When you must ask, first finish everything that does not depend on the
-  answer, then ask everything in one message, with your recommendation.
-- A question from the owner still gets an answer, not a change.
-- This section holds in every project (owner, 2026-12-22). It replaces an
-  older project rule or memory note that only says to wait for a go before
-  each step or before the handoff's next step; correct that text in the
-  project's next PR. Project rules that guard something specific (production,
-  data, money, design sign-off, no auto-merge) and a hold the owner set still
-  win.
 
-## Replies to the owner
+Ask only for: an approval a rule or hook requires (approval word, routing
+gate, safety-file or `sensitive_paths` merge), production, real data,
+destructive or hard-to-undo operations (`rules/git.md` section 24,
+`rules/security.md` section 5), money, messages to other people, a product or
+look choice, a change to the goal itself, and what only the owner can do.
+First finish everything that does not depend on the answer; then ask
+everything in one message, with your recommendation, and go on with other steps.
 
-Keep replies to the owner short: the first line is the outcome (done or not,
-what the owner must do), then at most about 8 lines. No lists of changed
-files, commands run or steps taken unless asked; point to the PR or plan by
-number instead of repeating it. The owner asks when they want more.
+This section holds in every project (owner, 2026-12-22). It replaces an older
+project rule or memory note that only says to wait for a go before each step;
+correct that text in the project's next PR. Project rules that guard something
+specific (production, data, money, design sign-off, no auto-merge) and a hold
+the owner set still win.
 
-No progress reports (owner, 2026-12-23). While an approved goal still has
-work, keep working: do not end a turn, or write to the owner, only to say
-what was done, what comes next, that CI runs or passed, or that a PR merged.
-This replaces "tell the owner in one line" in the rules for routine steps;
-put those lines in the plan or `.ai/handoff.md`, for the final report. When
-only a background task is left to wait for, end the turn with a few words.
-Write to the owner only when:
+## Messages to the owner
 
-- they must decide or do something: gather it, ask it all in one message, and
-  go on with the work that does not depend on it;
-- the goal is reached, or nothing more can go on without them;
-- something went wrong that they must know now: lost or exposed data, a broken
-  production, money spent, or a rule or limit of theirs that was broken;
-- step 5 above calls for `/clear`: one line;
-- they asked a question.
+While a goal has work, write one plain line when a step of it starts and one
+when it is done, then start the next step in the same turn. A step is a line
+of the goal's plan or list: a feature, a fix, a release.
+
+    Bắt đầu: <step, in the owner's words>
+    Xong: <step>. Tiếp theo: <next step>
+
+Say nothing about the inside of a step (tests, commits, reviews, CI, merges);
+where another rule says to tell the owner in one line, put routine lines in
+the plan or handoff. When only a background task is left to wait for, end the
+turn with a few words. Write more only when you must ask, the goal is reached
+or fully blocked, `/clear` is due, the owner asked something, or something went
+wrong that they must know now: lost or exposed data, a broken production, money
+spent, a rule or limit of theirs broken.
+
+Keep every message short: the first line is the outcome (done or not, what the
+owner must do), then at most about 8 lines. No lists of files, commands or
+steps unless asked; point to the PR or plan by number.
 
 ## Plugins
 
