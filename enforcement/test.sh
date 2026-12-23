@@ -662,7 +662,8 @@ fresh; start clear ac; sleep 0.5
 t "auto-clear: the owner's own /clear gets no continue" nosend
 echo 1000 > "$ac/flag.pending-term_a"; start clear ac; sleep 0.5
 t "auto-clear: an old mark gives no continue" nosend
-fresh; touch "$ac/busy"; acr auto-clear.sh <<<"$(acin)"; acr auto-clear.sh <<<"$(acin)"; sleep 1; rm "$ac/busy"; sleep 3
+fresh; touch "$ac/busy"; acr auto-clear.sh <<<"$(acin)"; acr auto-clear.sh <<<"$(acin)"; sleep 1; rm "$ac/busy"
+for _ in $(seq 1 100); do [ -s "$ac/sent" ] && break; sleep 0.1; done; sleep 2
 t "auto-clear: two stops in one turn clear once" [ "$(wc -l < "$ac/sent")" -eq 1 ]
 fresh; touch "$ac/busy"; acr auto-clear.sh <<<"$(acin)"; sleep 1; start clear other; rm "$ac/busy"
 for _ in $(seq 1 60); do [ -s "$ac/flag.last" ] && break; sleep 0.1; done

@@ -17,7 +17,7 @@ handle=${ORCA_TERMINAL_HANDLE:-}
 # Claude Code's grey suggestion in the input box reads exactly like typed text
 # in Orca, so it would hold every clear: "on" turns it off, "off" gives it back.
 # The flag file lists the settings files that "on" changed.
-edit() { cp "$1" "$1.bak" && jq "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
+edit() { cp "$1" "$1.bak-auto-clear" && jq "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
 
 case ${1:-} in
   on)
