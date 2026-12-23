@@ -254,8 +254,10 @@ Every rule:
   tokens (measured over real sessions with a usage report).
 - **Hook:** `context-nudge.sh` (global, PostToolUse) reads the session's last
   context size. Past 200k tokens (`LODESTAR_NUDGE_AT` changes it) it tells the
-  agent once: finish the current step, overwrite `.ai/handoff.md`, ask the owner
-  for `/clear`. It repeats at every further 100k. It never blocks a tool.
+  agent to stop: finish the current edit or command, overwrite
+  `.ai/handoff.md`, ask the owner for `/clear`, end the turn, also with goal
+  work left (owner, 2026-12-23: no auto-compaction). It repeats at every
+  further 10k (100k in a subagent). It never blocks a tool.
 - The same hook speaks once after `merge-pr.sh` merges a PR (it leaves a
   marker; command text counts for nothing): write the handoff, then go on with
   the approved goal in the same session. It offers the owner `/clear` only

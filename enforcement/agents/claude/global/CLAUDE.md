@@ -31,9 +31,11 @@ source: edits there apply to every project).
    worktree's session is told about this file at its start, and a new
    session reads it first. Then go on with the goal in the same session.
    Ask the owner to type `/clear`, then "continue" (it works from the phone
-   too), only when the goal is reached or the context passed 200k tokens: a
-   long session works worse. Hooks remind you. After an auto-compaction, read
-   the handoff and the active plan again, then go on.
+   too), only when the goal is reached or the context passed 200k tokens or
+   was compacted: a long session works worse. Then stop even when the goal has
+   work left: finish the edit or command you are on, commit, write the
+   handoff, ask, and end the turn. This wins over "keep working" and over a
+   handoff note that says not to ask for `/clear`. Hooks remind you.
 
 ## For subagents
 

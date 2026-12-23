@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Global hook (PostToolUse): when the session's context passes a threshold,
-# tell the agent once to wrap up, write the handoff and ask the owner for
+# tell the agent to wrap up, write the handoff and ask the owner for
 # /clear. Every turn re-reads the whole context, so long sessions cost most of
 # the tokens (measured over real sessions). It never blocks: the tool has
 # already run; exit 2 only shows the message to the agent. Nudges again at
@@ -8,7 +8,7 @@
 # Registered in ~/.claude/settings.json by install.sh.
 [ "$LODESTAR_SKIP_HOOKS" = "1" ] && exit 0
 at=${LODESTAR_NUDGE_AT:-200000}
-step=100000
+step=10000          # the main session: a reminder each 10k until it stops
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../hooks/reminder-lib.sh" || { echo 'Lodestar context unavailable: missing reminder helper.' >&2; exit 0; }
 input=$(cat)
@@ -73,6 +73,7 @@ ctx=$(tail -n 400 "$transcript" | jq -Rrn "[inputs | fromjson? | objects] | if l
 [[ $ctx =~ ^[0-9]+$ ]] || { advisory_unavailable 'unsupported current-context usage'; exit 0; }
 [ "$ctx" -ge "$at" ] || exit 0
 
+[ -n "$agent" ] && step=100000
 band=$(( (ctx - at) / step + 1 ))
 reminder_claim "context-$at${agent:+-$agent}" "$band"; claimed=$?
 [ "$claimed" = 1 ] && exit 0
@@ -89,10 +90,11 @@ EOF
 fi
 
 cat >&2 <<EOF
-Context is now about $((ctx / 1000))k tokens. Every turn re-reads all of it, so from here each step costs much more.
-- Finish the step you are on; do not start a new one.
+STOP soon: context is now about $((ctx / 1000))k tokens, past the owner's limit of $((at / 1000))k. This comes back every 10k until you stop.
+- Finish only the edit or command you are on, and commit it. Start no new step, build, review or subagent, also when the goal has work left.
+- This wins over "keep working until the goal is reached" and over a note that says not to ask for /clear.
 - Overwrite .ai/handoff.md (short, English: state, open items, next step, do-not-do, and the "Lodestar route:" line of work in progress).
-- Tell the owner, in their language: type /clear, then "continue".
+- Tell the owner, in their language: type /clear, then "continue". End the turn; do not wait for CI or a background task.
 If you were dispatched as a worker or subagent: finish your task and report instead.
 EOF
 exit 2

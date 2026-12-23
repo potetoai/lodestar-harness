@@ -634,7 +634,9 @@ t "context nudge silent below the threshold (last usage counts)" bash -c '[ $1 =
 used 209000
 out=$(nudge 2>&1); rc=$?
 t "context nudge speaks past the threshold" bash -c '[ $1 = 2 ] && grep -q "handoff.md" <<<"$2" && grep -q "/clear" <<<"$2"' _ "$rc" "$out"
-used 250000
+t "context nudge tells the session to stop, also with goal work left" bash -c 'grep -q "^STOP soon" <<<"$1" && grep -q "also when the goal has work left" <<<"$1"' _ "$out"
+used 219000; nudge 2>/dev/null; t "context nudge comes back 10k later" [ $? = 2 ]
+used 221000
 out=$(nudge 2>&1); rc=$?
 t "context nudge speaks once per step" bash -c '[ $1 = 0 ] && [ -z "$2" ]' _ "$rc" "$out"
 used 310000
