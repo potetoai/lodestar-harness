@@ -623,6 +623,72 @@ jq '.hooks.PostToolUse += [{matcher: "*", hooks: [{type: "command", command: "ba
 CLAUDE_SETTINGS=$s bash "$here/agents/claude/global/install.sh" >/dev/null
 t "global install drops the context nudge left at an old folder path" jq -e '[.hooks.PostToolUse[].hooks[].command | select(test("context-nudge"))] | length == 1 and (index("bash \"/old/place/context-nudge.sh\"") == null)' "$s"
 
+# 7a. Auto-clear: types only /clear and continue, only when every sign says so.
+ac=$tmp/ac; mkdir -p "$ac/bin" "$ac/p/.ai"
+cat > "$ac/bin/orca" <<'EOS'
+#!/usr/bin/env bash
+case $2 in
+  send) printf '%s|%s\n' "$4" "$6" >> "$AC/sent"; echo '{"ok":true}' ;;
+  wait) while [ -e "$AC/busy" ]; do sleep 0.1; done; echo '{"ok":true,"result":{"wait":{"satisfied":true}}}' ;;
+  read) jq -nc --arg d "$(cat "$AC/draft" 2>/dev/null)" '{ok:true,result:{terminal:{source:(env.AC_SOURCE // "screen"),tail:["● Done.","  Lodestar: auto-clear  "],draft:(if $d == "" then null else $d end)}}}' ;;
+esac
+EOS
+chmod +x "$ac/bin/orca"
+acr() { AC=$ac PATH=$ac/bin:$PATH ORCA_TERMINAL_HANDLE=${H-term_a} LODESTAR_AUTO_CLEAR=$ac/flag LODESTAR_AUTO_CLEAR_WAIT=0 \
+  LODESTAR_STATE_DIR=$ac/state CLAUDE_PROJECT_DIR=$ac/p bash "$here/agents/claude/global/$1" "${@:2}"; }
+acin() { jq -nc --arg t "$(native "$ac/t.jsonl")" '{transcript_path:$t,session_id:"ac"}'; }
+acsay() { jq -nc --arg x "$1" '{type:"assistant",message:{content:[{type:"text",text:$x}],usage:{input_tokens:210000}}}' >> "$ac/t.jsonl"; }
+# The worker is detached: wait for its outcome (sent text or a note).
+fresh() { rm -f "$ac/sent" "$ac/flag.last" "$ac"/flag.pending-* "$ac"/state/*-auto-cleared; }
+acstop() { fresh; acr auto-clear.sh <<<"$(acin)"
+  for _ in $(seq 1 "${1:-60}"); do [ -s "$ac/sent" ] || [ -s "$ac/flag.last" ] && break; sleep 0.1; done; }
+nosend() { [ ! -e "$ac/sent" ]; }
+held() { nosend && grep -q "^[0-9: -]*not cleared: $1" "$ac/flag.last"; }
+acsay 'Working.'
+out=$(acr context-nudge.sh <<<"$(acin)" 2>&1)
+t "auto-clear off: the reminder asks for /clear and names no marker" bash -c 'grep -q "type /clear" <<<"$1" && ! grep -q "Lodestar: auto-clear" <<<"$1"' _ "$out"
+sleep 1; echo x > "$ac/p/.ai/handoff.md"; acsay $'Done.\nLodestar: auto-clear'
+acstop 10; t "auto-clear off by default: nothing is typed" nosend
+CLAUDE_SETTINGS=$ac/settings.json acr auto-clear.sh on >/dev/null
+t "auto-clear on installs its hooks and turns prompt suggestions off" jq -e '.promptSuggestionEnabled == false and (.hooks.Stop | tostring | test("auto-clear.sh"))' "$ac/settings.json"
+acstop; t "auto-clear types /clear into its own terminal" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
+start() { acr auto-clear.sh --started <<<"{\"source\":\"$1\",\"session_id\":\"$2\"}"; }
+start startup ac; sleep 0.5
+t "auto-clear: a session start that is not a clear types nothing more" [ "$(wc -l < "$ac/sent")" -eq 1 ]
+start clear ac2
+for _ in $(seq 1 60); do [ -s "$ac/flag.last" ] && break; sleep 0.1; done
+t "auto-clear types continue after the clear" [ "$(tail -n1 "$ac/sent")" = 'term_a|continue' ]
+fresh; start clear ac; sleep 0.5
+t "auto-clear: the owner's own /clear gets no continue" nosend
+echo 1000 > "$ac/flag.pending-term_a"; start clear ac; sleep 0.5
+t "auto-clear: an old mark gives no continue" nosend
+fresh; touch "$ac/busy"; acr auto-clear.sh <<<"$(acin)"; acr auto-clear.sh <<<"$(acin)"; sleep 1; rm "$ac/busy"
+for _ in $(seq 1 100); do [ -s "$ac/sent" ] && break; sleep 0.1; done; sleep 2
+t "auto-clear: two stops in one turn clear once" [ "$(wc -l < "$ac/sent")" -eq 1 ]
+fresh; touch "$ac/busy"; acr auto-clear.sh <<<"$(acin)"; sleep 1; start clear other; rm "$ac/busy"
+for _ in $(seq 1 60); do [ -s "$ac/flag.last" ] && break; sleep 0.1; done
+t "auto-clear leaves a session alone that replaced the one that ended" held "the terminal runs another"; start startup ac
+AC_SOURCE=screen-unavailable acstop; t "auto-clear needs a readable screen" held "text in the input box, or"
+LODESTAR_SKIP_HOOKS=1 acstop 10; t "auto-clear off with LODESTAR_SKIP_HOOKS" nosend
+fresh; acr auto-clear.sh <<<"$(acin | jq -c '.agent_id = "a1"')"; sleep 1; t "auto-clear ignores a subagent" nosend
+echo 'duyệt' > "$ac/draft"; acstop; t "auto-clear leaves text in the input box alone" held "text in the input box"; rm "$ac/draft"
+H= acstop 10; t "auto-clear does nothing outside Orca" nosend
+echo '{"type":"user","message":{"content":"wait"}}' >> "$ac/t.jsonl"
+acstop; t "auto-clear does nothing when a new turn started" held "the agent did not end"
+acsay 'Lodestar: auto-clear? One question first.'
+acstop; t "auto-clear needs the exact last line" held "the agent did not end"
+acsay 'Lodestar: auto-clear'; touch -t 202001010000 "$ac/p/.ai/handoff.md"
+acstop 10; t "auto-clear needs a handoff newer than the reminder" nosend
+echo x > "$ac/p/.ai/handoff.md"; sleep 1; acsay 'More work.'; sedi 's/210000/290000/' "$ac/t.jsonl"
+acr context-nudge.sh <<<"$(acin)" 2>/dev/null; acsay 'Lodestar: auto-clear'
+acstop 10; t "auto-clear needs a handoff newer than the last reminder" nosend
+rm -r "$ac/state"
+out=$(acr context-nudge.sh <<<"$(acin)" 2>&1)
+t "auto-clear on: the reminder names the marker" grep -q "alone: Lodestar: auto-clear$" <<<"$out"
+acr auto-clear.sh off >/dev/null; t "auto-clear switches off" [ ! -e "$ac/flag" ]
+t "auto-clear off gives the prompt suggestions back" jq -e 'has("promptSuggestionEnabled") | not' "$ac/settings.json"
+t "global install adds auto-clear once per event" jq -e '([.hooks.Stop[].hooks[].command | select(test("auto-clear.sh\"$"))] | length == 1) and ([.hooks.SessionStart[] | .hooks[].command | select(test("auto-clear.sh\" --started$"))] | length == 1)' "$s"
+
 # 7b. Context nudge: speaks once per 100k step past the threshold; never blocks work.
 tr=$tmp/nudge.jsonl; : > "$tr"
 used() { jq -nc --argjson r "$1" '{type:"assistant",message:{usage:{input_tokens:5,cache_read_input_tokens:$r,cache_creation_input_tokens:1000}}}' >> "$tr"; }
