@@ -101,13 +101,19 @@ what the owner must do), then at most about 8 lines. No lists of changed
 files, commands run or steps taken unless asked; point to the PR or plan by
 number instead of repeating it. The owner asks when they want more.
 
-No progress reports (owner, 2026-12-23). While an approved goal still has
-work, keep working: do not end a turn, or write to the owner, only to say
-what was done, what comes next, that CI runs or passed, or that a PR merged.
-This replaces "tell the owner in one line" in the rules for routine steps;
-put those lines in the plan or `.ai/handoff.md`, for the final report. When
-only a background task is left to wait for, end the turn with a few words.
-Write to the owner only when:
+Step notices only (owner, 2026-12-23). While an approved goal still has work,
+keep working. For each step of the goal (a feature, a fix, a release: a line
+of its plan or list) write one plain line when it starts and one when it is
+done, then start the next step in the same turn:
+
+    Bắt đầu: <step, in the owner's words>
+    Xong: <step>. Tiếp theo: <next step>
+
+Nothing about the inside of a step: no tests, commits, reviews, CI, merges or
+fixes on the way. This replaces "tell the owner in one line" in the rules for
+routine work; those lines go to the plan or `.ai/handoff.md`. A notice never
+ends a turn while work is left. When only a background task is left to wait
+for, end the turn with a few words. Write more than a notice only when:
 
 - they must decide or do something: gather it, ask it all in one message, and
   go on with the work that does not depend on it;
