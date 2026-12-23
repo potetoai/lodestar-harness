@@ -101,6 +101,22 @@ what the owner must do), then at most about 8 lines. No lists of changed
 files, commands run or steps taken unless asked; point to the PR or plan by
 number instead of repeating it. The owner asks when they want more.
 
+No progress reports (owner, 2026-12-23). While an approved goal still has
+work, keep working: do not end a turn, or write to the owner, only to say
+what was done, what comes next, that CI runs or passed, or that a PR merged.
+This replaces "tell the owner in one line" in the rules for routine steps;
+put those lines in the plan or `.ai/handoff.md`, for the final report. When
+only a background task is left to wait for, end the turn with a few words.
+Write to the owner only when:
+
+- they must decide or do something: gather it, ask it all in one message, and
+  go on with the work that does not depend on it;
+- the goal is reached, or nothing more can go on without them;
+- something went wrong that they must know now: lost or exposed data, a broken
+  production, money spent, or a rule or limit of theirs that was broken;
+- step 5 above calls for `/clear`: one line;
+- they asked a question.
+
 ## Plugins
 
 The Router leads. Installed process or skill plugins are tools the Router may
