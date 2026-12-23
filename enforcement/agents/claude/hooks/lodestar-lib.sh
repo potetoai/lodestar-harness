@@ -50,17 +50,54 @@ critic_runs() {
     grep -cE '^[[:space:]]*- Run [0-9]+ \((full|narrowed)' || true
 }
 
-# Critic runs a plan (path) may have: 3, plus one for each owner approval of
+# Did the owner opt in to plan approval by a clean critic review
+# ("plan_approval: critic" at column 0 of .ai/project.md)? Read from the
+# default branch as last fetched, or from revision $1: the working copy does
+# not count, so an agent cannot turn it on for its own branch.
+critic_mode() {
+  local r v
+  for r in ${1:-origin/HEAD origin/main origin/master}; do
+    # By commit id: Git Bash rewrites "origin/main:.ai/..." as a Windows path.
+    r=$(git rev-parse -q --verify "$r^{commit}" 2>/dev/null) || continue
+    v=$(git show "$r:.ai/project.md" 2>/dev/null) || return 1
+    tr -d '\r' <<<"$v" | grep -qE '^plan_approval:[[:space:]]*critic[[:space:]]*(#.*)?$'
+    return
+  done
+  return 1
+}
+
+# Is criteria hash $1 approved in the log (stdin) by the critic only? Its
+# lines carry "+critic" after the time (plan-approve.sh).
+critic_approved_only() {
+  tr -d '\r' | awk -v h="$1" '$NF == h { if ($2 ~ /\+critic$/) c = 1; else o = 1 } END { exit !(c && !o) }'
+}
+
+# BLOCKER and MAJOR findings of a plan's criteria review (plan on stdin) that
+# are not marked fixed: one line each, continuation lines joined.
+open_findings() {
+  tr -d '\r' | sed -n '/^## Criteria review/,/^## /p' | awk '
+    function out() { if (item ~ /^[[:space:]]*- [*`[]*(BLOCKER|MAJOR)([^[:alpha:]]|$)/ &&
+      (tolower(item) !~ /(^|[^[:alpha:]])fixed([^[:alpha:]]|$)/ ||
+       tolower(item) ~ /not (yet )?fixed|left to the owner/)) print item; item = "" }
+    /^## / { out(); next }
+    /^[[:space:]]*- / { out(); item = $0; next }
+    { item = item " " $0 }
+    END { out() }'
+}
+
+# Critic runs a plan (path) may have: 3 (5 when critic_mode is on, so a late
+# finding can be fixed without the owner), plus one for each owner approval of
 # its criteria (a change during the build) and each "duyệt critic" the owner
 # typed for it (approval-record.sh), both in .ai/approvals.log. A "duyệt
 # critic" line also holds the run count when it was typed, so it always
 # allows the next run, even for a plan with more past runs than its limit.
 critic_limit() {
   local n=3
-  [ -f .ai/approvals.log ] && n=$(tr -d '\r' < .ai/approvals.log | awk -v p="$1" '
-    $3 == p || ($3 == "critic-run" && $4 == p) { n++ }
+  critic_mode && n=5
+  [ -f .ai/approvals.log ] && n=$(tr -d '\r' < .ai/approvals.log | awk -v p="$1" -v base="$n" '
+    ($3 == p && $2 !~ /\+critic$/) || ($3 == "critic-run" && $4 == p) { n++ }
     $3 == "critic-run" && $4 == p && $5 ~ /^[0-9]+$/ && $5 + 1 > next1 { next1 = $5 + 1 }
-    END { n += 3; print (next1 > n ? next1 : n) }')
+    END { n += base; print (next1 > n ? next1 : n) }')
   echo "$n"
 }
 

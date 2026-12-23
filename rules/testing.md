@@ -179,6 +179,19 @@ automatically; when unsure, select it.
    have no approved plan, or come in a commit before it and the locked tests.
    The hook sees only the Edit and Write tools: change sensitive files with
    those, never through a Bash or Python script.
+   **Critic approval (opt-in).** When the owner merged `plan_approval: critic`
+   into `.ai/project.md` on the default branch, a clean critic review replaces
+   the owner's word here. Run `bash .claude/hooks/plan-approve.sh <plan>`: it
+   records the approval, marked `+critic`, only when the last critic run covers
+   the criteria, every BLOCKER and MAJOR finding is marked "fixed", and the
+   plan has no `No-Test-Reason:`. Then go on and tell the owner in one line.
+   The same key answers the Routing Approval Gate (`router/ROUTER.md`) and the
+   Plan Approval Gate (`workflows/complex.md`) for work inside a goal the owner
+   approved: announce the route and go on. Technical choices in the plan are
+   the agent's. Still ask the owner first about a product or look choice,
+   money, production, real data, a destructive step, the cases in
+   `rules/security.md` section 5, and a finding the critic limit leaves open.
+   Merge approvals do not change (`rules/git.md`, section 12).
 3. **Tests first (tester role).** Only after step 2: tests written before
    the approval are red with no locked round, so the stop hook holds the
    agent at every change. One test per criterion. Run them and

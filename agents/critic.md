@@ -45,6 +45,11 @@ written, or names the fixes. A change the owner asks for or agrees to (also
 a criteria change during the build, `rules/testing.md`) gets one more
 narrowed run, whose findings also go to the owner.
 
+In a project with `plan_approval: critic` (`rules/testing.md`, "Critic
+approval") the limit is five runs, not three: the author fixes a BLOCKER or
+MAJOR finding of the third or fourth run and dispatches a narrowed run
+without asking the owner. A finding still open after the fifth goes to the owner.
+
 From the fourth run on, only BLOCKER and MAJOR findings (Output) may change
 the criteria. A MINOR finding is still written as usual, and the author's
 answer is "kept as written (past run 3)": the criteria do not change for it,
