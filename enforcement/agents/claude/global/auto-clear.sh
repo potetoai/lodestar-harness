@@ -99,7 +99,9 @@ case ${1:-} in
     . "$(dirname "$self")/../hooks/reminder-lib.sh" || exit 0
     reminder_input <<<"$input" || exit 0
     [ "$runtime" = claude ] && reminder_state || exit 0
-    [ -f "$stamp" ] || printf '%s\n' "$session" > "$stamp"
+    # The session that ends a turn is the one this terminal runs. A nested
+    # "claude -p" inherits the handle and stamped itself when it started.
+    printf '%s\n' "$session" > "$stamp"
     reminded=$reminder_dir/$reminder_key-context-last
     handoff=${CLAUDE_PROJECT_DIR:-.}/.ai/handoff.md
     # Only after a reminder; the worker checks the rest and notes why it held.
