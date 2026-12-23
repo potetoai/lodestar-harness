@@ -31,8 +31,9 @@ source: edits there apply to every project).
    worktree's session is told about this file at its start, and a new
    session reads it first. Then go on with the goal in the same session.
    Ask the owner to type `/clear`, then "continue" (it works from the phone
-   too), only when the goal is reached, or the context passed 200k tokens or
-   was auto-compacted: a long session works worse. Hooks remind you.
+   too), only when the goal is reached or the context passed 200k tokens: a
+   long session works worse. Hooks remind you. After an auto-compaction, read
+   the handoff and the active plan again, then go on.
 
 ## For subagents
 
