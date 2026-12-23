@@ -623,6 +623,54 @@ jq '.hooks.PostToolUse += [{matcher: "*", hooks: [{type: "command", command: "ba
 CLAUDE_SETTINGS=$s bash "$here/agents/claude/global/install.sh" >/dev/null
 t "global install drops the context nudge left at an old folder path" jq -e '[.hooks.PostToolUse[].hooks[].command | select(test("context-nudge"))] | length == 1 and (index("bash \"/old/place/context-nudge.sh\"") == null)' "$s"
 
+# 7a. Auto-clear: types only /clear and continue, only when every sign says so.
+ac=$tmp/ac; mkdir -p "$ac/bin" "$ac/p/.ai"
+cat > "$ac/bin/orca" <<'EOS'
+#!/usr/bin/env bash
+case $2 in
+  send) printf '%s|%s\n' "$4" "$6" >> "$AC/sent"; echo '{"ok":true}' ;;
+  wait) echo '{"ok":true,"result":{"wait":{"satisfied":true}}}' ;;
+  read) jq -nc --arg d "$(cat "$AC/draft" 2>/dev/null)" '{ok:true,result:{terminal:{draft:(if $d == "" then null else $d end)}}}' ;;
+esac
+EOS
+chmod +x "$ac/bin/orca"
+acr() { AC=$ac PATH=$ac/bin:$PATH ORCA_TERMINAL_HANDLE=${H-term_a} LODESTAR_AUTO_CLEAR=$ac/flag LODESTAR_AUTO_CLEAR_WAIT=0 \
+  LODESTAR_STATE_DIR=$ac/state CLAUDE_PROJECT_DIR=$ac/p bash "$here/agents/claude/global/$1" "${@:2}"; }
+acin() { jq -nc --arg t "$(native "$ac/t.jsonl")" '{transcript_path:$t,session_id:"ac"}'; }
+acsay() { jq -nc --arg x "$1" '{type:"assistant",message:{content:[{type:"text",text:$x}],usage:{input_tokens:210000}}}' >> "$ac/t.jsonl"; }
+# The worker is detached: wait for its outcome (sent text or a note).
+acstop() { rm -f "$ac/sent" "$ac/flag.last" "$ac"/flag.pending-*; acr auto-clear.sh <<<"$(acin)"
+  for _ in $(seq 1 "${1:-60}"); do [ -s "$ac/sent" ] || [ -s "$ac/flag.last" ] && break; sleep 0.1; done; }
+nosend() { [ ! -e "$ac/sent" ]; }
+held() { nosend && grep -q "^[0-9: -]*not cleared: $1" "$ac/flag.last"; }
+acsay 'Working.'
+out=$(acr context-nudge.sh <<<"$(acin)" 2>&1)
+t "auto-clear off: the reminder asks for /clear and names no marker" bash -c 'grep -q "type /clear" <<<"$1" && ! grep -q "Lodestar: auto-clear" <<<"$1"' _ "$out"
+sleep 1; echo x > "$ac/p/.ai/handoff.md"; acsay $'Done.\nLodestar: auto-clear'
+acstop 10; t "auto-clear off by default: nothing is typed" nosend
+acr auto-clear.sh on >/dev/null
+acstop; t "auto-clear types /clear into its own terminal" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
+acr auto-clear.sh --started <<<'{"source":"startup"}'; sleep 0.5
+t "auto-clear: a session start that is not a clear types nothing more" [ "$(wc -l < "$ac/sent")" -eq 1 ]
+acr auto-clear.sh --started <<<'{"source":"clear"}'
+for _ in $(seq 1 60); do [ -s "$ac/flag.last" ] && break; sleep 0.1; done
+t "auto-clear types continue after the clear" [ "$(tail -n1 "$ac/sent")" = 'term_a|continue' ]
+rm -f "$ac/sent"; acr auto-clear.sh --started <<<'{"source":"clear"}'; sleep 0.5
+t "auto-clear: the owner's own /clear gets no continue" nosend
+echo 'duyệt' > "$ac/draft"; acstop; t "auto-clear leaves text in the input box alone" held "text in the input box"; rm "$ac/draft"
+H= acstop 10; t "auto-clear does nothing outside Orca" nosend
+echo '{"type":"user","message":{"content":"wait"}}' >> "$ac/t.jsonl"
+acstop; t "auto-clear does nothing when a new turn started" held "the agent did not end"
+acsay 'Lodestar: auto-clear? One question first.'
+acstop; t "auto-clear needs the exact last line" held "the agent did not end"
+acsay 'Lodestar: auto-clear'; touch -t 202001010000 "$ac/p/.ai/handoff.md"
+acstop 10; t "auto-clear needs a handoff newer than the reminder" nosend
+rm -r "$ac/state"
+out=$(acr context-nudge.sh <<<"$(acin)" 2>&1)
+t "auto-clear on: the reminder names the marker" grep -q "alone: Lodestar: auto-clear$" <<<"$out"
+acr auto-clear.sh off >/dev/null; t "auto-clear switches off" [ ! -e "$ac/flag" ]
+t "global install adds auto-clear once per event" jq -e '([.hooks.Stop[].hooks[].command | select(test("auto-clear.sh\"$"))] | length == 1) and ([.hooks.SessionStart[] | select(.matcher == "clear") | .hooks[].command | select(test("auto-clear.sh\" --started$"))] | length == 1)' "$s"
+
 # 7b. Context nudge: speaks once per 100k step past the threshold; never blocks work.
 tr=$tmp/nudge.jsonl; : > "$tr"
 used() { jq -nc --argjson r "$1" '{type:"assistant",message:{usage:{input_tokens:5,cache_read_input_tokens:$r,cache_creation_input_tokens:1000}}}' >> "$tr"; }

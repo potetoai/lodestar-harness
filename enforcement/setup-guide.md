@@ -199,6 +199,21 @@ runners stay registered. When the minutes run out again (`merge-pr.sh`
 says GitHub did not start CI), open WSL and run step 2 again: it skips the
 registration, sets the variable and restores the Startup file.
 
+## Optional: clear long sessions automatically (Orca only)
+
+At 200k tokens the agent stops and asks you to type `/clear`, then
+"continue". When Claude Code runs in an Orca terminal, it can type both
+itself. Off by default; the switch holds for this machine:
+
+```bash
+bash enforcement/agents/claude/global/auto-clear.sh on      # or: off, status
+```
+
+It clears only when the agent wrote a new handoff after the reminder, says
+that work is left and nothing waits on you, and your input box is empty.
+Otherwise it does nothing and you type `/clear` as before; `status` shows the
+last outcome. It only ever types `/clear` and `continue`.
+
 ## Optional: compact long sessions earlier
 
 Claude Code compacts a session on its own only near its 1M-token window. The
@@ -319,7 +334,7 @@ files became yours when it created them.
    `hooks.json`. Delete a `hooks.json` left as `{"hooks": {}}`.
 
    ```bash
-   drop_hooks ~/.claude/settings.json '(check-readiness|context-nudge)\.sh"'
+   drop_hooks ~/.claude/settings.json '(check-readiness|context-nudge|auto-clear)\.sh"'
    for f in ~/.codex/hooks.json ${CODEX_HOME:+"$CODEX_HOME/hooks.json"}; do
      [ -f "$f" ] && drop_hooks "$f" 'codex-global-hook\.sh"'
    done
