@@ -209,10 +209,12 @@ itself. Off by default; the switch holds for this machine:
 bash enforcement/agents/claude/global/auto-clear.sh on      # or: off, status
 ```
 
-It clears only when the agent wrote a new handoff after the reminder, says
+It clears only when the agent wrote a new handoff after the last reminder, says
 that work is left and nothing waits on you, and your input box is empty.
 Otherwise it does nothing and you type `/clear` as before; `status` shows the
-last outcome. It only ever types `/clear` and `continue`.
+last outcome. It only ever types `/clear` and `continue`. `on` also installs the
+hooks and turns off Claude Code's grey prompt suggestions (Orca cannot tell
+them from typed text); `off` turns the suggestions back on.
 
 ## Optional: compact long sessions earlier
 

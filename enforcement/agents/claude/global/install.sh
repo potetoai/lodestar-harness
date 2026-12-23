@@ -21,7 +21,7 @@ new=$(jq --arg s "$base" --arg p "$base --prompt" --arg n "$nudge" --arg k "$cle
   def stale($c): ($c | test("(check-readiness|context-nudge|auto-clear)\\.sh\"( --prompt| --started)?$")) and ([$s, $p, $n, $k, $ks] | index($c)) == null;
   .hooks |= (if . == null then . else map_values(map(.hooks |= map(select(stale(.command) | not))) | map(select(.hooks | length > 0))) end)
   | add("SessionStart"; $s; {}) | add("UserPromptSubmit"; $p; {}) | add("PostToolUse"; $n; {matcher: "*"})
-  | add("Stop"; $k; {}) | add("SessionStart"; $ks; {matcher: "clear"})' "$settings" | tr -d '\r')
+  | add("Stop"; $k; {}) | add("SessionStart"; $ks; {})' "$settings" | tr -d '\r')
 if [ "$new" = "$(jq . "$settings" | tr -d '\r')" ]; then
   echo "Already installed in $settings"
   exit 0

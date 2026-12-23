@@ -90,7 +90,7 @@ EOF
 fi
 
 # auto-clear.sh (opt-in) acts only on a handoff written after this moment.
-reminder_create "$reminder_dir/$reminder_key-context-first"
+: > "$reminder_dir/$reminder_key-context-last"
 last='- Tell the owner, in their language: type /clear, then "continue". End the turn; do not wait for CI or a background task.'
 if [ "$runtime" = claude ] && [ -n "$ORCA_TERMINAL_HANDLE" ] && [ -f "${LODESTAR_AUTO_CLEAR:-$HOME/.lodestar/auto-clear}" ]; then
   last='- Auto-clear is on. The approved goal has work left and nothing waits on the owner: do not ask for /clear; tell them in one line that the session clears itself and goes on, and end your message with this exact last line, alone: Lodestar: auto-clear

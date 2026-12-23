@@ -265,7 +265,8 @@ Every rule:
   left, nothing waits on the owner), it types `/clear` into the session's own
   terminal, and `continue` once the session really started again. It types
   only these two fixed texts, never text from a file or message: typed text
-  counts as the owner's words. Text in the input box, a new turn or any doubt:
+  counts as the owner's words. One clear per session. Text in the input box, a
+  new turn, another session in the terminal, an unreadable screen or any doubt:
   it does nothing.
 - The same hook speaks once after `merge-pr.sh` merges a PR (it leaves a
   marker; command text counts for nothing): write the handoff, then go on with
