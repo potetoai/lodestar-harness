@@ -679,7 +679,7 @@ acsay 'Lodestar: auto-clear? One question first.'
 acstop; t "auto-clear needs the exact last line" held "the agent did not end"
 acsay 'Lodestar: auto-clear'; touch -t 202001010000 "$ac/p/.ai/handoff.md"
 acstop 10; t "auto-clear needs a handoff newer than the reminder" nosend
-echo x > "$ac/p/.ai/handoff.md"; sleep 1; acsay 'More work.'; sed -i 's/210000/290000/' "$ac/t.jsonl"
+echo x > "$ac/p/.ai/handoff.md"; sleep 1; acsay 'More work.'; sedi 's/210000/290000/' "$ac/t.jsonl"
 acr context-nudge.sh <<<"$(acin)" 2>/dev/null; acsay 'Lodestar: auto-clear'
 acstop 10; t "auto-clear needs a handoff newer than the last reminder" nosend
 rm -r "$ac/state"
