@@ -76,6 +76,8 @@ task the owner gave only costs the owner an "ok".
 - In a project with `plan_approval: critic` in `.ai/project.md`, a clean
   critic review approves a plan's criteria and its route
   (`rules/testing.md`, "Critic approval"): do not ask for the approval word.
+  The owner switches it with "bật auto duyệt" (on) or "tắt auto duyệt" (off);
+  that section says what to do.
 - Ask only for: an approval a rule or hook requires (approval word, routing
   gate, safety-file or `sensitive_paths` merge), production, real data,
   destructive or hard-to-undo operations (`rules/git.md` section 24,

@@ -192,6 +192,14 @@ automatically; when unsure, select it.
    money, production, real data, a destructive step, the cases in
    `rules/security.md` section 5, and a finding the critic limit leaves open.
    Merge approvals do not change (`rules/git.md`, section 12).
+   The owner switches it per project by typing "bật auto duyệt" (on) or
+   "tắt auto duyệt" (off) in that project's session. On: upgrade the template
+   first when it is older than 2.9.23 (`bootstrap.sh --upgrade`, same PR), and
+   add `plan_approval: critic` at column 0 of `.ai/project.md`, outside any
+   list. Off: remove that line, and from that message on do not run
+   `plan-approve.sh`, also before the PR merges. Either way open the PR, wait
+   for green CI, then ask for the typed merge approval; the words themselves
+   approve no plan and no merge.
 3. **Tests first (tester role).** Only after step 2: tests written before
    the approval are red with no locked round, so the stop hook holds the
    agent at every change. One test per criterion. Run them and
