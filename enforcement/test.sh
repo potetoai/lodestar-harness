@@ -673,6 +673,7 @@ echo "PR 41 merged" > "$d/.git/lodestar-task-done"
 fin '' a9 2>/dev/null; t "task done: a subagent leaves the marker to its dispatcher" bash -c '[ $1 = 0 ] && [ -f "$2" ]' _ $? "$d/.git/lodestar-task-done"
 out=$(fin 2>&1); rc=$?
 t "task done: merge-pr's marker asks for handoff and /clear" bash -c '[ $1 = 2 ] && grep -q "PR 41 merged" <<<"$2" && grep -q "handoff.md" <<<"$2" && grep -q "/clear" <<<"$2"' _ "$rc" "$out"
+t "task done: with goal work left the session goes on, without /clear" grep -q "go on with its next step in this session; do not ask the owner for /clear" <<<"$out"
 fin 2>/dev/null; t "task done: once per merge (the marker is taken)" bash -c '[ $1 = 0 ] && [ ! -e "$2" ]' _ $? "$d/.git/lodestar-task-done"
 t "task done: a project without completed.md is told to move the plan to completed/" bash -c 'grep -q "git mv it to .ai/plans/completed/" <<<"$1" && ! grep -q "completed.md" <<<"$1"' _ "$out"
 mkdir -p "$d/.ai/plans"; touch "$d/.ai/plans/completed.md"; echo "PR 43 merged" > "$d/.git/lodestar-task-done"

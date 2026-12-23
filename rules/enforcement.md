@@ -256,11 +256,11 @@ Every rule:
   context size. Past 200k tokens (`LODESTAR_NUDGE_AT` changes it) it tells the
   agent once: finish the current step, overwrite `.ai/handoff.md`, ask the owner
   for `/clear`. It repeats at every further 100k. It never blocks a tool.
-- The same hook marks the end of a task: when the agent merges a PR (`gh pr
-  merge`), sees the owner's merge (`gh pr view` printing MERGED), or moves a
-  plan to `completed`, it tells the agent once per PR or plan to write the
-  handoff and offer the owner `/clear`. Only a command counts, not quoted text;
-  subagents are left out.
+- The same hook speaks once after `merge-pr.sh` merges a PR (it leaves a
+  marker; command text counts for nothing): write the handoff, then go on with
+  the approved goal in the same session. It offers the owner `/clear` only
+  when the goal is reached or there is none (owner, 2026-12-23). Subagents are
+  left out.
 - At session start the global readiness hook (`check-readiness.sh`) names
   each other worktree of the repo that has `.ai/handoff.md` or an active plan
   this worktree does not hold unchanged, one line each, so two sessions (or
