@@ -81,6 +81,14 @@ turn_over() {
       else ([.message.content[]? | select(.type == "text") | .text] | last // "" | gsub("\\s+$"; "") | split("\n") | last) == $m end' 2>/dev/null |
     tr -d '\r' | grep -qx true
 }
+# The handoff belongs to the last reminder. The reminder comes back every 10k
+# tokens, also right after the very call that wrote the handoff, so one written
+# up to 5 minutes before it counts too.
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+handoff_fresh() {
+  local h r
+  [ -s "$1" ] && h=$(mtime "$1") && r=$(mtime "$2") && [ "$h" -ge $((r - 300)) ]
+}
 detach() { ( nohup bash "$self" "$@" </dev/null >/dev/null 2>&1 & ); }
 wait_s=${LODESTAR_AUTO_CLEAR_WAIT:-2}
 
@@ -94,9 +102,9 @@ case ${1:-} in
     [ -f "$stamp" ] || printf '%s\n' "$session" > "$stamp"
     reminded=$reminder_dir/$reminder_key-context-last
     handoff=${CLAUDE_PROJECT_DIR:-.}/.ai/handoff.md
-    # Only after a reminder, with a handoff written since the last one.
-    [ -f "$reminded" ] && [ -s "$handoff" ] && [ "$handoff" -nt "$reminded" ] || exit 0
-    detach --send-clear "$transcript" "$session" "$reminder_dir/$reminder_key-auto-cleared"
+    # Only after a reminder; the worker checks the rest and notes why it held.
+    [ -f "$reminded" ] || exit 0
+    detach --send-clear "$transcript" "$session" "$reminder_dir/$reminder_key-auto-cleared" "$handoff" "$reminded"
     ;;
   --send-clear)
     # Other Stop hooks may still run (a full verify takes minutes).
@@ -104,6 +112,7 @@ case ${1:-} in
     idle 540000 || { note "not cleared: the terminal did not become idle"; exit 0; }
     sleep "$wait_s"
     turn_over "$2" || { note "not cleared: the agent did not end with the marker, or a new turn started"; exit 0; }
+    handoff_fresh "$5" "$6" || { note "not cleared: no handoff written for the last reminder"; exit 0; }
     screen_ok marked || { note "not cleared: text in the input box, or the screen could not be read"; exit 0; }
     same_session "$3" || { note "not cleared: the terminal runs another session now"; exit 0; }
     [ -f "$flag" ] || exit 0

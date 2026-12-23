@@ -678,10 +678,11 @@ acstop; t "auto-clear does nothing when a new turn started" held "the agent did 
 acsay 'Lodestar: auto-clear? One question first.'
 acstop; t "auto-clear needs the exact last line" held "the agent did not end"
 acsay 'Lodestar: auto-clear'; touch -t 202001010000 "$ac/p/.ai/handoff.md"
-acstop 10; t "auto-clear needs a handoff newer than the reminder" nosend
+acstop; t "auto-clear needs a handoff written for the reminder, and says so" held "no handoff written"
 echo x > "$ac/p/.ai/handoff.md"; sleep 1; acsay 'More work.'; sedi 's/210000/290000/' "$ac/t.jsonl"
 acr context-nudge.sh <<<"$(acin)" 2>/dev/null; acsay 'Lodestar: auto-clear'
-acstop 10; t "auto-clear needs a handoff newer than the last reminder" nosend
+acstop; t "auto-clear takes a handoff the next reminder followed at once" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
+rm "$ac/p/.ai/handoff.md"; acstop; t "auto-clear needs a handoff" held "no handoff written"
 rm -r "$ac/state"
 out=$(acr context-nudge.sh <<<"$(acin)" 2>&1)
 t "auto-clear on: the reminder names the marker" grep -q "alone: Lodestar: auto-clear$" <<<"$out"
