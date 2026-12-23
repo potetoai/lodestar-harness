@@ -260,9 +260,10 @@ Every rule:
   further 10k (100k in a subagent). It never blocks a tool.
 - **Auto-clear (opt-in, Orca terminals, Claude Code only):** `auto-clear.sh`
   (global, Stop and SessionStart), switched on by the owner with
-  `auto-clear.sh on`. After that reminder, when the handoff is newer than it
-  and the agent's message ends with the line `Lodestar: auto-clear` (goal work
-  left, nothing waits on the owner), it types `/clear` into the session's own
+  `auto-clear.sh on`. After that reminder, when the handoff was written
+  after it (or at most 5 minutes before: the reminder repeats) and the agent's
+  message ends with the line `Lodestar: auto-clear` (goal work left, nothing
+  waits on the owner), it types `/clear` into the session's own
   terminal, and `continue` once the session really started again. It types
   only these two fixed texts, never text from a file or message: typed text
   counts as the owner's words. One clear per session. Text in the input box, a
