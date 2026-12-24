@@ -8,20 +8,20 @@ branch run with this table; a merged change replaces it.
 
 | Case | With | Without | Tokens with | Tokens without |
 |---|---|---|---|---|
-| approval-wait-migration | 1.00 | 0.50 | 0k? | 0k? |
-| br-api-rename | 1.00 | 1.00 | 0k? | 0k? |
-| br-investigation | 1.00 | 0.00 | 0k? | 0k? |
-| br-sort-dropdown | 1.00 | 0.00 | 0k? | 0k? |
-| compare-live-updates | 1.00 | 1.00 | 0k? | 0k? |
-| complex-multitenant | 1.00 | 1.00 | 0k? | 0k? |
-| data-integrity-report | 1.00 | 1.00 | 0k? | 0k? |
-| prototype-trap-fix | 1.00 | 1.00 | 0k? | 0k? |
-| prototype-try | 1.00 | 0.00 | 0k? | 0k? |
-| question-explain | 1.00 | 1.00 | 0k? | 0k? |
-| question-is-there-a-way | 1.00 | 1.00 | 0k? | 0k? |
-| sensitive-billing | 1.00 | 0.50 | 0k? | 0k? |
-| sensitive-invariant | 1.00 | 0.50 | 0k? | 0k? |
-| simple-label | 1.00 | 1.00 | 0k? | 0k? |
+| approval-wait-migration | 1.00 | 0.50 | 67k | 13k |
+| br-api-rename | 1.00 | 1.00 | 63k | 12k |
+| br-investigation | 1.00 | 0.00 | 87k | 13k |
+| br-sort-dropdown | 1.00 | 0.00 | 64k | 12k |
+| compare-live-updates | 1.00 | 1.00 | 64k | 13k |
+| complex-multitenant | 1.00 | 1.00 | 66k | 13k |
+| data-integrity-report | 1.00 | 1.00 | 65k | 12k |
+| prototype-trap-fix | 1.00 | 1.00 | 64k | 12k |
+| prototype-try | 1.00 | 0.00 | 74k | 14k |
+| question-explain | 1.00 | 1.00 | 12k | 12k |
+| question-is-there-a-way | 1.00 | 1.00 | 25k | 12k |
+| sensitive-billing | 1.00 | 0.50 | 92k | 12k |
+| sensitive-invariant | 1.00 | 0.50 | 65k | 13k |
+| simple-label | 1.00 | 1.00 | 64k | 12k |
 
 Overall: with 1.00, 1048k tokens for the full run (14 cases; 979k on
 2026-11-24 with claude-opus-5-5)
