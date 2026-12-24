@@ -90,13 +90,17 @@ turn_state() {
 # The handoff belongs to the last reminder. The reminder comes back every 10k
 # tokens, also right after the very call that wrote the handoff, so one written
 # up to 5 minutes before it counts too. It is also at most 30 minutes old: a
-# later task may have had no reminder of its own.
+# later task may have had no reminder of its own. A turn that a Stop hook sent
+# back to work after its marker is measured by the reminder of its first stop
+# (the third file): the fix brings reminders of its own, and minutes may pass.
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
 handoff_fresh() {
   local h r
   [ -s "$1" ] && h=$(mtime "$1") || return 1
   [ "$h" -ge $(($(date +%s) - 1800)) ] || return 1
-  [ ! -f "$2" ] || { r=$(mtime "$2") && [ "$h" -ge $((r - 300)) ]; }
+  r=$(cat "$3" 2>/dev/null)
+  [[ $r =~ ^[0-9]+$ ]] || r=$(mtime "$2") || return 0   # no reminder yet
+  [ "$h" -ge $((r - 300)) ]
 }
 detach() { ( nohup bash "$self" "$@" </dev/null >/dev/null 2>&1 & ); }
 wait_s=${LODESTAR_AUTO_CLEAR_WAIT:-2}
@@ -113,11 +117,21 @@ case ${1:-} in
     printf '%s\n' "$session" > "$stamp"
     reminded=$reminder_dir/$reminder_key-context-last
     handoff=${CLAUDE_PROJECT_DIR:-.}/.ai/handoff.md
+    first=$reminder_dir/$reminder_key-context-stop   # see handoff_fresh
+    ended=
+    jq -e --arg m "$marker" '.last_assistant_message // "" | strings | gsub("\\s+$"; "") | split("\n") | last == $m' <<<"$input" >/dev/null 2>&1 && ended=1
+    if ! jq -e '.stop_hook_active == true' <<<"$input" >/dev/null 2>&1; then
+      rm -f "$first"
+      if [ -n "$ended" ]; then
+        mkdir -p "$reminder_dir" 2>/dev/null   # no reminder has made it yet
+        { mtime "$reminded" || echo 0; } > "$first"
+      fi
+    fi
     # Only after a reminder, or when the message itself ends with the marker;
     # the worker checks the rest and notes why it held.
-    [ -f "$reminded" ] || jq -e --arg m "$marker" '.last_assistant_message // "" | strings | gsub("\\s+$"; "") | split("\n") | last == $m' <<<"$input" >/dev/null 2>&1 || exit 0
-    mkdir -p "$reminder_dir" 2>/dev/null   # no reminder has made it yet
-    detach --send-clear "$transcript" "$session" "$reminder_dir/$reminder_key-auto-cleared" "$handoff" "$reminded"
+    [ -f "$reminded" ] || [ -n "$ended" ] || exit 0
+    mkdir -p "$reminder_dir" 2>/dev/null
+    detach --send-clear "$transcript" "$session" "$reminder_dir/$reminder_key-auto-cleared" "$handoff" "$reminded" "$first"
     ;;
   --send-clear)
     # Other Stop hooks may still run (a full verify takes minutes).
@@ -132,7 +146,7 @@ case ${1:-} in
     [ "$state" = ended ] || { note "not cleared: the agent did not end with the marker, or a new turn started"; exit 0; }
     # A message the owner sent meanwhile starts its turn right after this one.
     sleep "$wait_s"
-    handoff_fresh "$5" "$6" || { note "not cleared: no handoff written for this task or the last reminder"; exit 0; }
+    handoff_fresh "$5" "$6" "$7" || { note "not cleared: no handoff written for this task or the last reminder"; exit 0; }
     screen_ok marked || { note "not cleared: text in the input box, or the screen could not be read"; exit 0; }
     same_session "$3" || { note "not cleared: the terminal runs another session now"; exit 0; }
     [ "$(turn_state "$2")" = ended ] || { note "not cleared: a new turn started"; exit 0; }

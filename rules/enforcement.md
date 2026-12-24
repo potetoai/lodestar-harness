@@ -263,7 +263,8 @@ Every rule:
   `auto-clear.sh on`. It acts when a task is done, at any context size, and at
   the latest after the 200k reminder (owner, 2026-12-24). When the handoff was
   written after the last reminder (or at most 5 minutes before: the reminder
-  repeats), in any case in the last 30 minutes, and the agent's
+  repeats; when a Stop hook sent the finished turn back to work, the last
+  reminder before its first stop counts), in any case in the last 30 minutes, and the agent's
   message ends with the line `Lodestar: auto-clear` (goal work left, nothing
   waits on the owner, no answer the owner still has to read), it types `/clear` into the session's own
   terminal, and `continue` once the session really started again. It types
