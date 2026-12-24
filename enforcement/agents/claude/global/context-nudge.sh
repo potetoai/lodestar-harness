@@ -33,24 +33,47 @@ if [ -n "$agent" ]; then
   [ -r "$transcript" ] && [ -s "$transcript" ] || exit 0
 fi
 
-# After a merge the handoff must be current; a fresh session is due only when
-# the approved goal is reached (the owner, 2026-12-23). Seen from state:
+auto_clear=
+[ "$runtime" = claude ] && [ -n "$ORCA_TERMINAL_HANDLE" ] && [ -f "${LODESTAR_AUTO_CLEAR:-$HOME/.lodestar/auto-clear}" ] && auto_clear=1
+
+# After a merge the handoff must be current. With auto-clear on, every finished
+# task ends the session (the owner, 2026-12-24); without it a fresh session is
+# due only when the approved goal is reached (2026-12-23). Seen from state:
 # merge-pr.sh (the only way an agent merges) leaves a marker in the project's
 # git folder of its worktree after a merge. The first main-session hook there takes it,
 # so it speaks once; a subagent leaves it for its dispatcher.
 if [ -z "$agent" ] && gd=$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --git-dir 2>/dev/null); then
   [[ $gd == /* || $gd =~ ^[A-Za-z]: ]] || gd=${CLAUDE_PROJECT_DIR:-.}/$gd
   mark=$gd/lodestar-task-done
+  # A session often works in another worktree than the one it was opened in: a
+  # marker there is this session's when its own tool calls ran merge-pr.sh for
+  # that PR. The hour keeps a left-over marker from costing a search each call.
+  if [ ! -f "$mark" ] && common=$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --git-common-dir 2>/dev/null); then
+    [[ $common == /* || $common =~ ^[A-Za-z]: ]] || common=${CLAUDE_PROJECT_DIR:-.}/$common
+    for m in "$common/lodestar-task-done" "$common"/worktrees/*/lodestar-task-done; do
+      [ -f "$m" ] && [ -n "$(find "$m" -mmin -60 2>/dev/null)" ] || continue
+      pr=$(sed -n '1s/^PR \([0-9][0-9]*\) merged.*/\1/p' "$m")
+      [ -n "$pr" ] && grep '"type":"tool_use"' "$transcript" | grep -Eq "merge-pr\.sh[^|;&]{0,40}[^0-9|;&]$pr([^0-9]|\$)" || continue
+      mark=$m; break
+    done
+  fi
   if [ -f "$mark" ] && mv "$mark" "$mark.$$" 2>/dev/null; then
     finished=$(head -c 200 "$mark.$$" | tr -d '\r\n'); rm -f "$mark.$$"
     # A project on a template before completed.md still moves plans to completed/.
     close="git rm it, one row in .ai/plans/completed.md"
     [ -f "${CLAUDE_PROJECT_DIR:-.}/.ai/plans/completed.md" ] || close="git mv it to .ai/plans/completed/"
+    left='- The approved goal still has work you can do: go on with its next step in this session; do not ask the owner for /clear.'
+    if [ -n "$auto_clear" ] && reminder_state && mkdir -p "$reminder_dir" 2>/dev/null; then
+      : > "$reminder_dir/$reminder_key-context-last"   # auto-clear.sh acts on it
+      left='- Auto-clear is on and a task ends the session. The approved goal has work left and nothing waits on the owner: do not start the next step. First let a subagent or background task whose result you still need finish; then tell the owner in one line what is done and that the session clears itself and goes on, and end your message with this exact last line, alone: Lodestar: auto-clear
+- A question or an approval is open, or this turn answers something the owner asked: leave that line out (a clear would wipe it) and go on with what does not depend on the owner.
+- Auto-clear reads the handoff only at '"${CLAUDE_PROJECT_DIR:-.}/.ai/handoff.md"': when you work in another worktree, write it there too.'
+    fi
     cat >&2 <<EOF
 A PR just finished (${finished:-a PR merged}).
 - A plan this PR finished leaves .ai/plans/active/: $close (a small PR if not done in this one).
 - Overwrite .ai/handoff.md (short, English: state, open items, next step, do-not-do, the "Goal" line, and the "Lodestar route:" line of work in progress).
-- The approved goal still has work you can do: go on with its next step in this session; do not ask the owner for /clear.
+$left
 - The goal is reached, or there is none: finish what the owner asked for in this turn, then tell them, in their language: it is done; type /clear, then "continue" or the next task.
 EOF
     exit 2
@@ -92,7 +115,7 @@ fi
 # auto-clear.sh (opt-in) acts only on a handoff written after this moment.
 : > "$reminder_dir/$reminder_key-context-last"
 last='- Tell the owner, in their language: type /clear, then "continue". End the turn; do not wait for CI or a background task.'
-if [ "$runtime" = claude ] && [ -n "$ORCA_TERMINAL_HANDLE" ] && [ -f "${LODESTAR_AUTO_CLEAR:-$HOME/.lodestar/auto-clear}" ]; then
+if [ -n "$auto_clear" ]; then
   last='- Auto-clear is on. The approved goal has work left and nothing waits on the owner: do not ask for /clear; tell them in one line that the session clears itself and goes on, and end your message with this exact last line, alone: Lodestar: auto-clear
 - Otherwise (a question or an approval is open, this turn answers something the owner asked, which a clear would wipe, the goal is reached, or there is none) leave that line out, and tell the owner, in their language: type /clear, then "continue".
 - End the turn; do not wait for CI or a background task.'

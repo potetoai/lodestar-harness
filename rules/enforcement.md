@@ -260,8 +260,10 @@ Every rule:
   further 10k (100k in a subagent). It never blocks a tool.
 - **Auto-clear (opt-in, Orca terminals, Claude Code only):** `auto-clear.sh`
   (global, Stop and SessionStart), switched on by the owner with
-  `auto-clear.sh on`. After that reminder, when the handoff was written
-  after it (or at most 5 minutes before: the reminder repeats) and the agent's
+  `auto-clear.sh on`. It acts when a task is done, at any context size, and at
+  the latest after the 200k reminder (owner, 2026-12-24). When the handoff was
+  written after the last reminder (or at most 5 minutes before: the reminder
+  repeats), in any case in the last 30 minutes, and the agent's
   message ends with the line `Lodestar: auto-clear` (goal work left, nothing
   waits on the owner, no answer the owner still has to read), it types `/clear` into the session's own
   terminal, and `continue` once the session really started again. It types
@@ -271,7 +273,9 @@ Every rule:
   it does nothing.
 - The same hook speaks once after `merge-pr.sh` merges a PR (it leaves a
   marker; command text counts for nothing): write the handoff, then go on with
-  the approved goal in the same session. It offers the owner `/clear` only
+  the approved goal in the same session, or with auto-clear on end the session
+  with its marker line. A marker in another worktree counts for up to an hour,
+  for the session whose own tool calls ran `merge-pr.sh` on that PR. It offers the owner `/clear` only
   when the goal is reached or there is none (owner, 2026-12-23). Subagents are
   left out.
 - At session start the global readiness hook (`check-readiness.sh`) names

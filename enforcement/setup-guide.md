@@ -199,9 +199,9 @@ runners stay registered. When the minutes run out again (`merge-pr.sh`
 says GitHub did not start CI), open WSL and run step 2 again: it skips the
 registration, sets the variable and restores the Startup file.
 
-## Optional: clear long sessions automatically (Orca only)
+## Optional: clear sessions automatically (Orca only)
 
-At 200k tokens the agent stops and asks you to type `/clear`, then
+Without this, at 200k tokens the agent stops and asks you to type `/clear`, then
 "continue". When Claude Code runs in an Orca terminal, it can type both
 itself. Off by default; the switch holds for this machine:
 
@@ -209,7 +209,8 @@ itself. Off by default; the switch holds for this machine:
 bash enforcement/agents/claude/global/auto-clear.sh on      # or: off, status
 ```
 
-It clears only when the agent wrote a new handoff for the last reminder, says
+It clears each time a task is done, and at the latest at 200k tokens. It
+clears only when the agent wrote a new handoff, says
 that work is left and nothing waits on you (an answer to your question counts
 as waiting), and your input box is empty.
 Otherwise it does nothing and you type `/clear` as before; `status` shows the
