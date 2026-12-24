@@ -630,14 +630,16 @@ cat > "$ac/bin/orca" <<'EOS'
 case $2 in
   send) printf '%s|%s\n' "$4" "$6" >> "$AC/sent"; echo '{"ok":true}' ;;
   wait) while [ -e "$AC/busy" ]; do sleep 0.1; done; echo '{"ok":true,"result":{"wait":{"satisfied":true}}}' ;;
-  read) jq -nc --arg d "$(cat "$AC/draft" 2>/dev/null)" '{ok:true,result:{terminal:{source:(env.AC_SOURCE // "screen"),tail:["● Done.","  Lodestar: auto-clear  "],draft:(if $d == "" then null else $d end)}}}' ;;
+  read) [ ! -e "$AC/race" ] || echo '{"type":"user","message":{"content":"queued"}}' >> "$AC/t.jsonl"
+    jq -nc --arg d "$(cat "$AC/draft" 2>/dev/null)" '{ok:true,result:{terminal:{source:(env.AC_SOURCE // "screen"),tail:["● Done.","  Lodestar: auto-clear  "],draft:(if $d == "" then null else $d end)}}}' ;;
 esac
 EOS
 chmod +x "$ac/bin/orca"
 acr() { AC=$ac PATH=$ac/bin:$PATH ORCA_TERMINAL_HANDLE=${H-term_a} LODESTAR_AUTO_CLEAR=$ac/flag LODESTAR_AUTO_CLEAR_WAIT=0 \
   LODESTAR_STATE_DIR=$ac/state CLAUDE_PROJECT_DIR=$ac/p bash "$here/agents/claude/global/$1" "${@:2}"; }
 acin() { jq -nc --arg t "$(native "$ac/t.jsonl")" '{transcript_path:$t,session_id:"ac"}'; }
-acsay() { jq -nc --arg x "$1" '{type:"assistant",message:{content:[{type:"text",text:$x}],usage:{input_tokens:210000}}}' >> "$ac/t.jsonl"; }
+acsay() { jq -nc --arg x "$1" '{type:"assistant",message:{content:[{type:"text",text:$x}],usage:{input_tokens:210000}}}' >> "$ac/t.jsonl"; [ -n "${2:-}" ] || acend; }
+acend() { echo '{"type":"system","subtype":"turn_duration"}' >> "$ac/t.jsonl"; }
 # The worker is detached: wait for its outcome (sent text or a note).
 fresh() { rm -f "$ac/sent" "$ac/flag.last" "$ac"/flag.pending-* "$ac"/state/*-auto-cleared; }
 acstop() { fresh; acr auto-clear.sh <<<"$(acin)"
@@ -661,7 +663,10 @@ t "auto-clear types continue after the clear" [ "$(tail -n1 "$ac/sent")" = 'term
 fresh; start clear ac; sleep 0.5
 t "auto-clear: the owner's own /clear gets no continue" nosend
 echo 1000 > "$ac/flag.pending-term_a"; start clear ac; sleep 0.5
-t "auto-clear: an old mark gives no continue" nosend
+t "auto-clear: an old mark gives no continue, and says so" bash -c '[ ! -e "$1/sent" ] && grep -q "came too late" "$1/flag.last"' _ "$ac"
+fresh; echo $(($(date +%s) - 45)) > "$ac/flag.pending-term_a"; start clear ac
+for _ in $(seq 1 60); do [ -s "$ac/flag.last" ] && break; sleep 0.1; done
+t "auto-clear: a clear that took 45 seconds still gets its continue" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|continue' ]
 fresh; touch "$ac/busy"; acr auto-clear.sh <<<"$(acin)"; acr auto-clear.sh <<<"$(acin)"; sleep 1; rm "$ac/busy"
 for _ in $(seq 1 100); do [ -s "$ac/sent" ] && break; sleep 0.1; done; sleep 2
 t "auto-clear: two stops in one turn clear once" [ "$(wc -l < "$ac/sent")" -eq 1 ]
@@ -676,6 +681,16 @@ echo 'duyệt' > "$ac/draft"; acstop; t "auto-clear leaves text in the input box
 H= acstop 10; t "auto-clear does nothing outside Orca" nosend
 echo '{"type":"user","message":{"content":"wait"}}' >> "$ac/t.jsonl"
 acstop; t "auto-clear does nothing when a new turn started" held "the agent did not end"
+# Orca says idle while the Stop hooks still run.
+acsay 'Lodestar: auto-clear' open; acstop 25; t "auto-clear waits while Stop hooks run" bash -c '[ ! -e "$1/sent" ] && [ ! -e "$1/flag.last" ]' _ "$ac"
+acend; for _ in $(seq 1 60); do [ -s "$ac/sent" ] && break; sleep 0.1; done
+t "auto-clear clears once the Stop hooks are done" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
+acsay 'Lodestar: auto-clear' open; LODESTAR_AUTO_CLEAR_TURN_WAIT=1 acstop; t "auto-clear gives up on checks that never end, and says so" held "the checks at the end"
+acsay 'Lodestar: auto-clear' open; fresh; acr auto-clear.sh <<<"$(acin)"; sleep 1; echo '{"type":"user","message":{"content":"Stop hook feedback"}}' >> "$ac/t.jsonl"
+for _ in $(seq 1 60); do [ -s "$ac/flag.last" ] && break; sleep 0.1; done
+t "auto-clear holds when a Stop hook sends the agent back to work" held "the agent did not end"
+acsay 'Lodestar: auto-clear'; touch "$ac/race"; acstop; rm "$ac/race"
+t "auto-clear leaves a queued owner message alone" held "a new turn started"
 acsay 'Lodestar: auto-clear? One question first.'
 acstop; t "auto-clear needs the exact last line" held "the agent did not end"
 acsay 'Lodestar: auto-clear'; touch -t 202001010000 "$ac/p/.ai/handoff.md"

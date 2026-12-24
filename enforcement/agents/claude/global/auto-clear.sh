@@ -74,13 +74,18 @@ screen_ok() {
 same_session() { [ "$(cat "$stamp" 2>/dev/null)" = "$1" ]; }
 # The last message of the conversation is the agent's, and its last line is
 # the marker. A new owner message or a Stop hook that sent the agent back to
-# work comes after it.
-turn_over() {
+# work comes after it. Prints "ended" once Claude Code has closed the turn (its
+# turn_duration record, written after the last Stop hook), "closing" before
+# that, "no" for anything else. Orca calls the terminal idle while Stop hooks
+# still run; a /clear typed then waits in the queue until they are done.
+turn_state() {
   tail -n 200 "$1" | jq -Rrn --arg m "$marker" '
-    [inputs | fromjson? | objects | select(.type == "user" or .type == "assistant")] | last
-    | if .type != "assistant" then false
-      else ([.message.content[]? | select(.type == "text") | .text] | last // "" | gsub("\\s+$"; "") | split("\n") | last) == $m end' 2>/dev/null |
-    tr -d '\r' | grep -qx true
+    [inputs | fromjson? | objects | select(.type == "user" or .type == "assistant" or .subtype == "turn_duration")]
+    | (map(select(.type != "system")) | last) as $said
+    | if $said.type != "assistant" then "no"
+      elif ([$said.message.content[]? | select(.type == "text") | .text] | last // "" | gsub("\\s+$"; "") | split("\n") | last) != $m then "no"
+      elif last.type == "system" then "ended" else "closing" end' 2>/dev/null |
+    tr -d '\r'
 }
 # The handoff belongs to the last reminder. The reminder comes back every 10k
 # tokens, also right after the very call that wrote the handoff, so one written
@@ -119,10 +124,18 @@ case ${1:-} in
     sleep "$wait_s"
     idle 540000 || { note "not cleared: the terminal did not become idle"; exit 0; }
     sleep "$wait_s"
-    turn_over "$2" || { note "not cleared: the agent did not end with the marker, or a new turn started"; exit 0; }
+    until=$(($(date +%s) + ${LODESTAR_AUTO_CLEAR_TURN_WAIT:-900}))
+    while state=$(turn_state "$2"); [ "$state" = closing ]; do
+      [ "$(date +%s)" -lt "$until" ] || { note "not cleared: the checks at the end of the turn did not finish"; exit 0; }
+      sleep 1
+    done
+    [ "$state" = ended ] || { note "not cleared: the agent did not end with the marker, or a new turn started"; exit 0; }
+    # A message the owner sent meanwhile starts its turn right after this one.
+    sleep "$wait_s"
     handoff_fresh "$5" "$6" || { note "not cleared: no handoff written for this task or the last reminder"; exit 0; }
     screen_ok marked || { note "not cleared: text in the input box, or the screen could not be read"; exit 0; }
     same_session "$3" || { note "not cleared: the terminal runs another session now"; exit 0; }
+    [ "$(turn_state "$2")" = ended ] || { note "not cleared: a new turn started"; exit 0; }
     [ -f "$flag" ] || exit 0
     # One clear per session: each stop of a turn starts its own worker.
     ( set -C; : > "$4" ) 2>/dev/null || exit 0
@@ -135,7 +148,7 @@ case ${1:-} in
     [ "$source" = clear ] && [ -f "$pending" ] || exit 0
     at=$(cat "$pending"); rm -f "$pending"
     # An old mark is from a /clear that never ran; this one is the owner's.
-    [[ $at =~ ^[0-9]+$ ]] && [ $(($(date +%s) - at)) -le 30 ] || exit 0
+    [[ $at =~ ^[0-9]+$ ]] && [ $(($(date +%s) - at)) -le 120 ] || { note "cleared, but \"continue\" was not sent: the clear came too late"; exit 0; }
     detach --send-continue "$transcript" "$session"
     ;;
   --send-continue)
