@@ -685,6 +685,19 @@ acr context-nudge.sh <<<"$(acin)" 2>/dev/null; acsay 'Lodestar: auto-clear'
 acstop; t "auto-clear takes a handoff the next reminder followed at once" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
 rm "$ac/p/.ai/handoff.md"; acstop; t "auto-clear needs a handoff" held "no handoff written"
 rm -r "$ac/state"
+# A task done without a PR: no reminder came, the marker itself is the sign.
+fresh; echo x > "$ac/p/.ai/handoff.md"; acr auto-clear.sh <<<"$(acin | jq -c '.last_assistant_message = "Done."')"; sleep 1
+t "auto-clear: no reminder and no marker does nothing" bash -c '[ ! -e "$1/sent" ] && [ ! -e "$1/flag.last" ]' _ "$ac"
+acdone() { fresh; acr auto-clear.sh <<<"$(acin | jq -c '.last_assistant_message = "Done.\nLodestar: auto-clear\n"')"
+  for _ in $(seq 1 60); do [ -s "$ac/sent" ] || [ -s "$ac/flag.last" ] && break; sleep 0.1; done; }
+acdone; t "auto-clear: a done task clears without a reminder" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
+touch -t 202001010000 "$ac/p/.ai/handoff.md"; acdone; t "auto-clear: a done task needs a new handoff" held "no handoff written"
+# A merged PR ends the session at any context size.
+git -C "$ac/p" init -q; echo "PR 9 merged" > "$ac/p/.git/lodestar-task-done"; sedi 's/290000/5000/; s/210000/5000/' "$ac/t.jsonl"
+out=$(acr context-nudge.sh <<<"$(acin)" 2>&1)
+t "auto-clear on: a merged PR names the marker, far below 200k" bash -c 'grep -q "PR 9 merged" <<<"$1" && grep -q "alone: Lodestar: auto-clear$" <<<"$1" && ! grep -q "go on with its next step" <<<"$1"' _ "$out"
+echo x > "$ac/p/.ai/handoff.md"; acstop; t "auto-clear clears after a merged PR" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
+rm -r "$ac/state"; sedi 's/5000/210000/' "$ac/t.jsonl"
 out=$(acr context-nudge.sh <<<"$(acin)" 2>&1)
 t "auto-clear on: the reminder names the marker" grep -q "alone: Lodestar: auto-clear$" <<<"$out"
 t "auto-clear on: the reminder keeps an answer to the owner on the screen" grep -q "answers something the owner asked" <<<"$out"
@@ -737,7 +750,7 @@ tr2=$tmp/done.jsonl; echo '{"type":"assistant","message":{"usage":{"input_tokens
 d=$tmp/done-proj; mkdir -p "$d"; git -C "$d" init -q
 fin() { jq -nc --arg t "$(native "$tr2")" --arg c "${1:-ls}" --arg a "${2:-}" \
   '{transcript_path:$t,session_id:"s2",tool_name:"Bash",tool_input:{command:$c}} + (if $a == "" then {} else {agent_id:$a} end)' |
-  CLAUDE_PROJECT_DIR=$d LODESTAR_STATE_DIR=$tmp/done-state bash "$here/agents/claude/global/context-nudge.sh"; }
+  CLAUDE_PROJECT_DIR=$d LODESTAR_AUTO_CLEAR=$tmp/no-flag LODESTAR_STATE_DIR=$tmp/done-state bash "$here/agents/claude/global/context-nudge.sh"; }
 fin 'gh pr merge 41 --merge' 2>/dev/null; t "task done: a merge command alone is not a finished task" [ $? = 0 ]
 fin 'git mv .ai/plans/active/p.md .ai/plans/completed/' 2>/dev/null; t "task done: a command that names plans/completed is not one either" [ $? = 0 ]
 echo "PR 41 merged" > "$d/.git/lodestar-task-done"
@@ -755,6 +768,15 @@ echo "PR 42 merged" > "$d/.git/lodestar-task-done"
 out=$(jq -nc --arg t "$(native "$tr2")" '{transcript_path:$t,session_id:"s2",tool_name:"Bash",tool_input:{command:"ls"}}' |
   CLAUDE_PROJECT_DIR=$w LODESTAR_STATE_DIR=$tmp/done-state bash "$here/agents/claude/global/context-nudge.sh" 2>&1)
 t "task done: a session in another worktree leaves the main checkout's marker alone" bash -c '! grep -q "PR 42 merged" <<<"$1" && [ -f "$2" ]' _ "$out" "$d/.git/lodestar-task-done"
+# A session opened in the main checkout that merged from a worktree.
+rm "$d/.git/lodestar-task-done"; wm=$d/.git/worktrees/done-wt/lodestar-task-done; echo "PR 44 merged" > "$wm"
+ran() { jq -nc --arg c "$1" '{type:"assistant",message:{content:[{type:"tool_use",name:"Bash",input:{command:$c}}],usage:{input_tokens:5}}}' >> "$tr2"; }
+echo '{"type":"user","message":{"content":"bash .claude/hooks/merge-pr.sh 44"}}' >> "$tr2"; ran 'bash .claude/hooks/merge-pr.sh 144'; ran 'bash .claude/hooks/merge-pr.sh 7; echo 44'
+fin 2>/dev/null; t "task done: a worktree's marker is not this session's without its merge call" bash -c '[ $1 = 0 ] && [ -f "$2" ]' _ $? "$wm"
+ran 'cd "/x" && bash ".claude/hooks/merge-pr.sh" 44 2>&1 | tail'; touch -t 202001010000 "$wm"
+fin 2>/dev/null; t "task done: an old marker in a worktree is left alone" bash -c '[ $1 = 0 ] && [ -f "$2" ]' _ $? "$wm"
+touch "$wm"; out=$(fin 2>&1); rc=$?
+t "task done: a merge this session ran in another worktree counts" bash -c '[ $1 = 2 ] && grep -q "PR 44 merged" <<<"$2" && [ ! -e "$3" ]' _ "$rc" "$out" "$wm"
 
 # 8. Several parts: root Makefile runs targets in each part, routes lint-file.
 p=$tmp/multi; mkdir -p "$p"

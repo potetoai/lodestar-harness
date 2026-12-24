@@ -29,7 +29,13 @@ source: edits there apply to every project).
    `Where: <worktree path>, branch <b>, runtime <claude|codex>` and mark a
    note that holds for one runtime only (e.g. "codex only"): another
    worktree's session is told about this file at its start, and a new
-   session reads it first. Then go on with the goal in the same session.
+   session reads it first. Then go on with the goal in the same session;
+   with auto-clear on (`~/.lodestar/auto-clear` exists, Orca terminal), a done
+   task (a step of the goal, with or without a PR) ends the session instead:
+   write the handoff and end your message with the last line
+   `Lodestar: auto-clear`, alone, and the session clears itself and goes on.
+   Leave that line out when a question or approval is open, when the turn
+   answers the owner, or when no goal work is left.
    Ask the owner to type `/clear`, then "continue" (it works from the phone
    too), only when the goal is reached or the context passed 200k tokens or
    was compacted: a long session works worse. Then stop even when the goal has
@@ -91,7 +97,8 @@ the owner set still win.
 ## Messages to the owner
 
 While a goal has work, write one plain line when a step of it starts and one
-when it is done, then start the next step in the same turn. A step is a line
+when it is done, then start the next step in the same turn (with auto-clear
+on, in the session that follows: step 5 above). A step is a line
 of the goal's plan or list: a feature, a fix, a release.
 
     Bắt đầu: <step, in the owner's words>
