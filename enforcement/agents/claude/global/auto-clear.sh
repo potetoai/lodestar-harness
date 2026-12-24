@@ -130,9 +130,12 @@ case ${1:-} in
       sleep 1
     done
     [ "$state" = ended ] || { note "not cleared: the agent did not end with the marker, or a new turn started"; exit 0; }
+    # A message the owner sent meanwhile starts its turn right after this one.
+    sleep "$wait_s"
     handoff_fresh "$5" "$6" || { note "not cleared: no handoff written for this task or the last reminder"; exit 0; }
     screen_ok marked || { note "not cleared: text in the input box, or the screen could not be read"; exit 0; }
     same_session "$3" || { note "not cleared: the terminal runs another session now"; exit 0; }
+    [ "$(turn_state "$2")" = ended ] || { note "not cleared: a new turn started"; exit 0; }
     [ -f "$flag" ] || exit 0
     # One clear per session: each stop of a turn starts its own worker.
     ( set -C; : > "$4" ) 2>/dev/null || exit 0
