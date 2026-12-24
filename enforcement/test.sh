@@ -692,6 +692,8 @@ acdone() { fresh; acr auto-clear.sh <<<"$(acin | jq -c '.last_assistant_message 
   for _ in $(seq 1 60); do [ -s "$ac/sent" ] || [ -s "$ac/flag.last" ] && break; sleep 0.1; done; }
 acdone; t "auto-clear: a done task clears without a reminder" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
 touch -t 202001010000 "$ac/p/.ai/handoff.md"; acdone; t "auto-clear: a done task needs a new handoff" held "no handoff written"
+acr context-nudge.sh <<<"$(acin)" 2>/dev/null; touch -t 202001010001 "$ac"/state/*-context-last
+acdone; t "auto-clear: an old reminder does not make an old handoff count" held "no handoff written"; rm -r "$ac/state"
 # A merged PR ends the session at any context size.
 git -C "$ac/p" init -q; echo "PR 9 merged" > "$ac/p/.git/lodestar-task-done"; sedi 's/290000/5000/; s/210000/5000/' "$ac/t.jsonl"
 out=$(acr context-nudge.sh <<<"$(acin)" 2>&1)

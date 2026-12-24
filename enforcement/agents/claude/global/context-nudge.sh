@@ -66,7 +66,8 @@ if [ -z "$agent" ] && gd=$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --git-dir
     if [ -n "$auto_clear" ] && reminder_state && mkdir -p "$reminder_dir" 2>/dev/null; then
       : > "$reminder_dir/$reminder_key-context-last"   # auto-clear.sh acts on it
       left='- Auto-clear is on and a task ends the session. The approved goal has work left and nothing waits on the owner: do not start the next step. First let a subagent or background task whose result you still need finish; then tell the owner in one line what is done and that the session clears itself and goes on, and end your message with this exact last line, alone: Lodestar: auto-clear
-- A question or an approval is open, or this turn answers something the owner asked: leave that line out; a clear would wipe it.'
+- A question or an approval is open, or this turn answers something the owner asked: leave that line out (a clear would wipe it) and go on with what does not depend on the owner.
+- Auto-clear reads the handoff only at '"${CLAUDE_PROJECT_DIR:-.}/.ai/handoff.md"': when you work in another worktree, write it there too.'
     fi
     cat >&2 <<EOF
 A PR just finished (${finished:-a PR merged}).

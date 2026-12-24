@@ -84,14 +84,14 @@ turn_over() {
 }
 # The handoff belongs to the last reminder. The reminder comes back every 10k
 # tokens, also right after the very call that wrote the handoff, so one written
-# up to 5 minutes before it counts too. A task done without a PR has no
-# reminder: then the handoff is at most 30 minutes old.
+# up to 5 minutes before it counts too. It is also at most 30 minutes old: a
+# later task may have had no reminder of its own.
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
 handoff_fresh() {
   local h r
   [ -s "$1" ] && h=$(mtime "$1") || return 1
-  if [ -f "$2" ]; then r=$(mtime "$2") && [ "$h" -ge $((r - 300)) ]
-  else [ "$h" -ge $(($(date +%s) - 1800)) ]; fi
+  [ "$h" -ge $(($(date +%s) - 1800)) ] || return 1
+  [ ! -f "$2" ] || { r=$(mtime "$2") && [ "$h" -ge $((r - 300)) ]; }
 }
 detach() { ( nohup bash "$self" "$@" </dev/null >/dev/null 2>&1 & ); }
 wait_s=${LODESTAR_AUTO_CLEAR_WAIT:-2}
