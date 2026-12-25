@@ -310,9 +310,9 @@ Words.
   `..`; a leading `~/` is allowed. Wildcards count as not literal, except in
   the last part of a path in own scratch.
 - The base folder is the shell's folder in the hook input, or one literal
-  `cd <path> &&` at the start of the call. After any other folder change in
-  the call a relative path counts as not literal, for `rm`, `mv`, `cp`, git
-  and redirects alike.
+  `cd <path>` at the start of the call, followed by `&&`, `;` or a line break,
+  when that folder exists. After any other folder change in the call a relative
+  path counts as not literal, for `rm`, `mv`, `cp`, git and redirects alike.
 - The first command is the first one of the call, after that one `cd`. A check
   of the state on disk (saved in git, not there, nothing replaced, clean
   status) counts only for the first command, because an earlier command can
@@ -491,6 +491,8 @@ the list as the agent shows it; forms no criterion names, such as
 | 2026-12-25 | Phase 2a: guard built, all test parts green on Windows; replay (DG15) over 14 days: 1506 of 16,599 Bash commands blocked (9%) | |
 | 2026-12-25 | Phase 2a: review of 315b2d1 found 3 BLOCKER, 6 MAJOR, 5 MINOR; failing tests for them, then fixed; replay now 1518 of 16,622 (9%) | #283 |
 | 2026-12-25 | Phase 2a: second review (b4648c9) approved, 3 MINOR false blocks fixed with tests; third (8dcd580) found 1 MAJOR in those fixes, fixed with tests | #283 |
+| 2026-12-25 | Phase 2a merged, pilot started in this repository | #283 |
+| 2026-12-25 | Phase 2a: a leading `cd` also counts before `;` or a line break; replay 1057 of 16,788 blocked (6%) | |
 
 ## Decision log
 
@@ -508,5 +510,6 @@ the list as the agent shows it; forms no criterion names, such as
 | 2026-12-25 | Phase 2 in two PRs: 2a guard and approvals, 2b the exception list. The guard reads one delete form only; approved items are moved to the trash, not deleted |
 | 2026-12-25 | Test fixtures corrected while building 2a: the DG1 state check uses `rm -rf src` (a missing file may be deleted by DG2), the age test finds the list by file name, the DG13 fake tools really stand on `PATH`, the long command is written to a file; and the 2 fixture fixes of bfd6f91 |
 | 2026-12-25 | Proposed to the owner with the 2a PR: also take `cd <literal path>` followed by `;` or a new line as the base folder when that folder exists. It would lower the blocked share from 9% to about 6%. It loosens "Words", so it is not built |
+| 2026-12-25 | The owner approved both: "saved in git" is on (a setting on the machine), and a literal leading `cd` before `;` or a line break names the base folder when that folder exists |
 | 2026-12-25 | Review fix M6 follows DG1 over DG13: when git fails, the guard reads `.git` itself, and a project that is surely not on the list passes; one on the list or unclear is still blocked |
 | 2026-12-25 | Review fix M5: a message that holds the output of `ask`, or a line indented by four spaces, does not approve; the owner types the code in a message of its own |
