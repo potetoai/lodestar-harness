@@ -294,6 +294,14 @@ in `~/.lodestar/delete-guard/`.
 - MAJOR: which side is in own scratch; `-n` with `-f`. Fixed (DG5).
 - MINOR: `cp` on a remote host blocked. Fixed (DG3).
 
+- Run 3 (narrowed, 2026-12-25): Words, DG3, DG4, DG5, DG8; did not read sections 1 to 3, `rules/`, the tests. The last run of the limit; the owner's words of 2026-12-25 cover every fix that is stricter, so these were made as proposed, without a further run.
+- BLOCKER: `mv "$OUT"/*` into own scratch, then `rm`. Fixed (DG5).
+- MAJOR: "target" of `ln -sf` can be read as the file it points to. Fixed (DG5).
+- MAJOR: `git merge`, `pull`, `rebase`, `cherry-pick` overwrite an ignored file too. Fixed (DG4).
+- MAJOR: a switch passed anywhere against Words. Fixed: only as the first command (DG4).
+- MINOR: `git checkout <commit> -- src/` looks at the whole tree. Kept as written, it is the stricter reading.
+- MINOR: `docker exec web sh -c 'cp a b'` is blocked. Kept as written, it is the stricter reading.
+
 ### Phase 2a criteria
 
 Words.
@@ -360,11 +368,13 @@ Words.
     conflict and taken with `--ours` or `--theirs`. A folder or `.` needs no
     uncommitted change in a tracked file, and with a commit or `--source`
     named nothing uncommitted or untracked.
-  - Every form that names another commit or branch, a plain switch of branch
-    included, is blocked when that commit adds a path that is on disk and not
-    tracked now, ignored files included; git would overwrite an ignored one
-    without a word. The message names the paths. Else a plain switch passes
-    anywhere in the call.
+  - Every form that names another commit or branch, and a plain switch of
+    branch, `git merge`, `git rebase`, `git cherry-pick` and `git pull` (checked
+    against the upstream as last fetched), is blocked when that commit adds a
+    path that is on disk and not tracked now, ignored files included; git
+    would overwrite an ignored one without a word. The message names the
+    paths. `git switch -c` and `git checkout -b` without a start point, and
+    `--abort`, `--continue` and `--skip`, pass anywhere in the call.
   - `git worktree remove` without force needs a literal path to a worktree
     with no ignored file in it; the message names them.
 - DG5. Overwrites in a Bash command.
@@ -372,10 +382,11 @@ Words.
     and no force flag; or as the first command when sources and target are
     literal and nothing is replaced but a file saved in git. `mv` needs a
     literal target also with `-n`.
-  - `mv` from outside own scratch into a scratch root is always blocked, so
-    scratch is no way around an approval. `mv` of a link or junction is blocked
+  - `mv` into a scratch root passes only when every source is literal and in
+    own scratch, so scratch is no way around an approval. `mv` of a link or junction is blocked
     on Windows.
-  - `ln` with a force flag passes only when its target is in own scratch.
+  - `ln` with a force flag passes only when the link it creates is literal and
+    in own scratch.
   - A redirect to a file (`>`, `>|`, `&>`, `2>`; not `>>`) and `tee` without `-a`
     pass when the path is literal and in own scratch, is a device such as
     `/dev/null`, was not there or empty at the check, or, in the first command,
@@ -450,7 +461,8 @@ Words.
 DG2 and DG5 let "saved in git" pass without a question, which is looser than
 the owner's rule of 2026-12-25 (any delete outside own scratch needs an
 approval). The file comes back with one git command. The owner decides this
-before the build; without a yes, `rm` of such a file and plain `git rm` need
+with the pull request. It is built behind one setting that is off until the
+owner says yes; while it is off, `rm` of such a file and plain `git rm` need
 an approval list.
 
 Accepted limits: a file or link that appears between the check and the
@@ -471,7 +483,7 @@ the list as the agent shows it.
 | 2026-12-25 | Phase 1: second review (d8e2ea4) found 1 BLOCKER, 2 MAJOR, 4 MINOR; failing tests for them, then fixed | |
 | 2026-12-25 | Phase 1: third review (8a35536) found 2 MAJOR, 1 MINOR; tests for them, then fixed | |
 | 2026-12-25 | Phase 1 merged | #282 |
-| 2026-12-25 | Phase 2: section 4 rewritten as criteria DG1 to DG15; critic runs 1 and 2 found 6 BLOCKER and 12 MAJOR, fixed | |
+| 2026-12-25 | Phase 2: section 4 rewritten as criteria DG1 to DG15; critic runs 1 to 3 found 7 BLOCKER and 15 MAJOR, all fixed | |
 
 ## Decision log
 
