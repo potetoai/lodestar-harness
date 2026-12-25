@@ -311,7 +311,7 @@ Words.
   the last part of a path in own scratch.
 - The base folder is the shell's folder in the hook input, or one literal
   `cd <path>` at the start of the call, followed by `&&`, `;` or a line break,
-  when that folder exists. After any other folder change in the call a relative
+  when that folder can be entered. After any other folder change in the call a relative
   path counts as not literal, for `rm`, `mv`, `cp`, git and redirects alike.
 - The first command is the first one of the call, after that one `cd`. A check
   of the state on disk (saved in git, not there, nothing replaced, clean
@@ -492,7 +492,7 @@ the list as the agent shows it; forms no criterion names, such as
 | 2026-12-25 | Phase 2a: review of 315b2d1 found 3 BLOCKER, 6 MAJOR, 5 MINOR; failing tests for them, then fixed; replay now 1518 of 16,622 (9%) | #283 |
 | 2026-12-25 | Phase 2a: second review (b4648c9) approved, 3 MINOR false blocks fixed with tests; third (8dcd580) found 1 MAJOR in those fixes, fixed with tests | #283 |
 | 2026-12-25 | Phase 2a merged, pilot started in this repository | #283 |
-| 2026-12-25 | Phase 2a: a leading `cd` also counts before `;` or a line break; replay 1057 of 16,788 blocked (6%) | |
+| 2026-12-25 | Phase 2a: a leading `cd` also counts before `;` or a line break; replay 1057 of 16,788 blocked (6%); review of 4bdd304 found 1 MAJOR, 3 MINOR, fixed with tests | #284 |
 
 ## Decision log
 
