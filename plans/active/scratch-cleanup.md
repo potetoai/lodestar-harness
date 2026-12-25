@@ -244,6 +244,7 @@ rewrite it, with run 4's open findings, before phase 2 starts.
 | Date | Phase | PR |
 |---|---|---|
 | 2026-12-25 | Owner approved route and first criteria; critic runs 1 to 3 changed them; owner approved the new criteria with the 5 fixes of run 3 | |
+| 2026-12-25 | Phase 1: failing tests for SC1 to SC15 written (`enforcement/test-scratch.sh`) | |
 
 ## Decision log
 
