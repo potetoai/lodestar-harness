@@ -201,7 +201,27 @@ no rm -rf $OUT/*
 no D=@S; rm -rf "$D"
 no rm *.txt
 no rm -rf ~/x*
-no cd @S; rm -f f.txt
+ok cd @S; rm -f f.txt
+ok cd @S@Nrm -f f.txt
+ok cd "@S/sub dir"; rm -f g.txt
+no cd @S; cd "sub dir"; rm -f g.txt
+no cd @S; ls; cd "sub dir"; rm -f g.txt
+no cd @S/not-there; rm -f f.txt
+no cd @S/f.txt; rm -f f.txt
+no cd "$X"; rm -f f.txt
+no cd @S/../x; rm -f f.txt
+no cd @S & rm -f f.txt
+no cd @S || rm -f f.txt
+no cd @S | rm -f f.txt
+no (cd @S); rm -f f.txt
+no f() { cd @S; }; rm -f f.txt
+no if false; then cd @S; fi; rm -f f.txt
+no for d in; do cd @S; done; rm -f f.txt
+no case a in b) cd @S;; esac; rm -f f.txt
+no false && cd @S; rm -f f.txt
+no ls; cd @S; rm -f f.txt
+no cd src; rm -rf .
+no cd @P; rm new.txt
 no cd @S && cd "sub dir" && rm -f g.txt
 no pushd @S && rm -f f.txt
 no cd "$X" && rm -f f.txt
@@ -251,6 +271,9 @@ part_words2() {
 ok rm saved.txt
 ok rm -f src/a.txt saved.txt
 ok cd src && rm a.txt
+ok cd src; rm a.txt
+no cd src; ls; rm a.txt
+no cd not-there; rm saved.txt
 ok git rm saved.txt
 no rm changed.txt
 no rm new.txt
@@ -576,6 +599,9 @@ no ls | tee fresh.txt keep.log
 no ls; echo x > saved.txt
 no cat <<X > keep.log@Na@NX
 no cd src && cd .. && echo x > fresh.txt
+ok cd src; echo x > fresh.txt
+no cd src; echo x > ../keep.log
+no cd src; cd ..; echo x > fresh.txt
 no cp new.txt copy.txt && echo x > copy.txt
 ok [ 2 -gt 1 ] && echo "a > b"
 ok [[ a > b ]] && ls
