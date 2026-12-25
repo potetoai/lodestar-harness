@@ -94,7 +94,8 @@ call() {
     '{session_id: $s, cwd: $c, hook_event_name: "PreToolUse", tool_name: $t, tool_input: $i}' > "$H/in.json"
   run eval '(cd "${CWD:-$P}" && CLAUDE_PROJECT_DIR=${PROJECT-$P} bash "$G" hook < "$H/in.json")'
 }
-bash_call() { call "${TOOL:-Bash}" "$(jq -nc --arg c "$1" '{command: $c}')"; }
+# Git Bash must not turn /bin/rm into a Windows path on its way to jq.
+bash_call() { call "${TOOL:-Bash}" "$(MSYS2_ARG_CONV_EXCL='*' jq -nc --arg c "$1" '{command: $c}')"; }
 passed() { [ "$rc" = 0 ] && [ -z "$out" ]; }
 blocked() { [ "$rc" = 2 ] && grep -qi 'delete guard' <<<"$err"; }
 said() { grep -qiE -- "$1" <<<"$err$out"; }
@@ -258,7 +259,7 @@ no echo x > saved.txt; rm saved.txt
 E
   # Own scratch: this session, this project, plain folders, no work in it.
   sec; SESSION=session-other; bash_call "rm -f $OWN/f.txt"; t 'DG2 the scratch folder of another session is not own scratch' blocked; SESSION=
-  new_repo "$H/other"; out=$(cd "$H/other" && bash "$S" new x); foreign=$out
+  new_repo "$H/other"; out=$(cd "$H/other" && bash "$S" new x); foreign=$out; echo x > "$foreign/x.txt"
   bash_call "rm -f $foreign/x.txt"; t 'DG2 the scratch folder of another project is not own scratch' blocked
   mkdir -p "$R/active/unrecorded"; echo x > "$R/active/unrecorded/x"
   bash_call "rm -f $R/active/unrecorded/x"; t 'DG2 a folder without a ledger record is not own scratch' blocked
