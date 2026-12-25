@@ -7,7 +7,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 S="$here/agents/claude/global/scratch.sh"
-parts='wait volume env locks slow'
+parts='wait volume env locks slow doubt space'
 case "$(uname -s)" in MSYS*|MINGW*|CYGWIN*) win=1 ;; *) win= ;; esac
 for required in jq git; do
   command -v "$required" >/dev/null 2>&1 || { echo "Cannot run required fixture tool: $required" >&2; exit 2; }
@@ -223,6 +223,52 @@ part_slow() {
   touch "$H/go"; wait "$purge"; rc=$?
   finished() { [ "$rc" = 0 ] && gone "$big" && ! has "$big" . && has "$next" . && [ "$(ledger | jq -c . | wc -l)" -eq 2 ] && [ ! -e "$R/purge.d" ]; }
   t 'SC9 the first purge then ends, and no other record is lost' finished
+}
+
+# --- second review: a check that cannot be made means keep ---------------------
+stub() { # stub <program> <case pattern for its arguments> <what it does then>
+  local real; real=$(command -v "$1"); mkdir -p "$H/stub-$1"
+  { echo '#!/usr/bin/env bash'; echo "case \" \$* \" in $2) $3 ;; esac"; echo "exec '$real' \"\$@\""; } > "$H/stub-$1/$1"
+  chmod +x "$H/stub-$1/$1"
+}
+with_stub() { (export PATH="$H/stub-$1:$PATH"; shift; sc "$@"); }
+part_doubt() {
+  begin doubt; mkdir -p "$H/target/d"; echo keep > "$H/target/keep"; echo keep > "$H/target/d/f"
+  safe() { grep -q keep "$H/target/keep" && grep -q keep "$H/target/d/f"; }
+  kept() { safe && [ -f "$R/trash/$ID/f.txt" ] && [ -f "$R/trash/$ID/sub dir/g.txt" ] && has "$ID" '.state == "trashed"' && grep -qF -- "$ID" <<<"$err"; }
+  back() { [ "$rc" = 0 ] && [ -f "$R/active/$ID/f.txt" ] && has "$ID" '.state == "active"'; }
+  if [ -n "$win" ]; then
+    mk vol; volume_link "$H/target" "$DIR/sub dir/volume-link"; bin "$ID"
+    # The arguments of the listing only, so the deletes stay real.
+    stub find "' . -xdev -type d '*" 'exit 254'; stub robocopy "*" 'exit 16'; stub iconv "*' UTF-16 '*" 'exit 1'
+    run with_stub find purge; t 'SC7 a folder list that fails means keep' kept
+    run with_stub robocopy purge; t 'SC7 a Windows list that fails means keep' kept
+    run with_stub iconv purge; t 'SC7 a Windows list that cannot be read means keep' kept
+    run sc restore "$ID"; t 'SC5 a folder that purge refused can be restored' back
+    sec; mk colon; mkdir "$DIR/a:b?c"; echo x > "$DIR/a:b?c/f"; bin "$ID"
+    run sc purge; t 'SC6 purge deletes a folder with a colon in a name' gone "$ID"
+    skip 'SC7 purge keeps a folder with a bind mount' 'Linux only'
+  else
+    skip 'SC7 a folder check that fails means keep' 'Windows only'
+    if unshare -rm true 2>/dev/null; then
+      mk bind; mkdir "$DIR/my mnt"; bin "$ID"
+      # shellcheck disable=SC2016 -- expanded by the inner shell
+      run unshare -rm bash -c 'mount --bind "$1" "$2" && [ -f "$2/keep" ] && cd "$3" && bash "$4" purge' _ "$H/target" "$R/trash/$ID/my mnt" "$P" "$S"
+      t 'SC7 purge keeps a folder with a bind mount in it' kept
+      run sc restore "$ID"; t 'SC5 that folder can be restored' back
+    else skip 'SC7 purge keeps a folder with a bind mount' 'no user namespaces here'; fi
+  fi
+}
+# A head that fails stands for a full disk.
+part_space() {
+  begin space; mk due; bin "$ID"; own="$R/.lodestar-scratch-reserve"
+  echo mine > "$R/reserve"
+  t 'SC6 new leaves a reserve file for a full disk' eval '[ "$(wc -c < "$own")" -eq 262144 ]'
+  stub head '*' 'exit 1'; run with_stub head purge
+  t 'SC6 purge works on a full disk and gives the reserve up' eval '[ "$rc" = 0 ] && gone "$ID" && [ ! -e "$own" ]'
+  t "SC6 it leaves a user's own file alone" grep -q mine "$R/reserve"
+  echo mine > "$own"; run with_stub head purge
+  t 'SC6 also one with the name of the reserve file' grep -q mine "$own"
 }
 
 # --- run ---------------------------------------------------------------------
