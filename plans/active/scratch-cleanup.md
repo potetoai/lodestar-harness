@@ -184,7 +184,19 @@ days in the trash (SC4); trashed files use space until then.
 - MINOR: SC8 `active` or `trash` as a link. Fixed.
 - MINOR: SC13 an empty settings file reported success. Fixed.
 
-## Phase 1 review (f284bd4): changes required, all open
+## Phase 1 review (f284bd4): changes required
+
+Answers (tests in `enforcement/test-scratch-2.sh`):
+
+- 1: fixed. Windows itself lists the plain folders (`robocopy /L /XJ`); a
+  folder `find` would enter that is not on that list means keep and report.
+  Not tried: a junction to a whole volume.
+- 2, 3, 4, 5, 6, 10: fixed as proposed. 7: the error names the process and the
+  way out. 9: fixed with a reserve file.
+- 8: accepted. The locked test for SC2 uses a read-only folder as its purge
+  failure on Linux and macOS. Such a folder is kept and reported, never lost.
+
+The findings as reported:
 
 Lines are in `scratch.sh`. "Rep." means the reviewer reproduced it.
 
@@ -266,6 +278,7 @@ rewrite it, with run 4's open findings, before phase 2 starts.
 | 2026-12-25 | Phase 1: failing tests for SC1 to SC15 written (`enforcement/test-scratch.sh`) | |
 | 2026-12-25 | Phase 1: `scratch.sh`, session-start sweep and bootstrap rule built; Windows run 0 failed, 0 skipped | |
 | 2026-12-25 | Phase 1: failing tests for the review findings (`enforcement/test-scratch-2.sh`) | |
+| 2026-12-25 | Phase 1: review findings fixed; Windows runs 0 failed, 0 skipped except the Linux-only case | |
 
 ## Decision log
 

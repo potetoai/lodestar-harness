@@ -10,6 +10,7 @@
 # Only a ledger record makes a folder ours, never its name, place or age.
 # Every doubt means: keep the files and say so.
 set -uo pipefail
+_scratch_env=$(export -p) # "run" gives its command this, not what is set below
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 
 if [ "${1:-}" = sweep ]; then # never blocks or fails a session
@@ -26,6 +27,7 @@ crash() { [ "${LODESTAR_SCRATCH_CRASH:-}" != "$1" ] || kill -9 $$; } # tests onl
 case "$(uname -s)" in MSYS*|MINGW*|CYGWIN*) win=1 ;; *) win= ;; esac
 [ -n "${HOME:-}" ] || die "HOME is not set"
 command -v jq >/dev/null || die "jq is not on the PATH"
+[ -z "$win" ] || command -v iconv >/dev/null || die "iconv is not on the PATH"
 inbox=${LODESTAR_INBOX:-$HOME/.lodestar}
 [ -z "$win" ] || inbox=$(cygpath -m -- "$inbox") || die "cannot read the path $inbox"
 roots_file=$inbox/scratch-roots.txt
@@ -43,6 +45,36 @@ resolve() {
 }
 key() { if [ -n "$win" ]; then printf '%s' "${1,,}"; else printf '%s' "$1"; fi; } # for comparing
 there() { [ -e "$1" ] || [ -L "$1" ]; }
+# plain_child <folder> <name>: Windows itself lists it as a folder that is no
+# junction or other reparse point. Git Bash takes a junction to a volume id
+# (\\?\Volume{...}) for a plain folder: no -L, same device, and find walks in.
+plain_child() {
+  [ -n "$win" ] || return 0
+  (cd -- "$1" && DIRCMD='' MSYS2_ARG_CONV_EXCL='*' cmd /d /u /c dir /AD-L /B) </dev/null 2>/dev/null |
+    iconv -f UTF-16LE -t UTF-8 | tr -d '\r' | grep -ixF -- "$2" >/dev/null
+}
+# only_plain <folder in the trash>: find would walk only into folders that
+# Windows lists as plain ones. robocopy /L only lists, and enters no junction;
+# whatever it does not list (also after an error) means keep.
+only_plain() {
+  local log=$ROOT/purge.d/folders bad rc
+  [ -n "$win" ] || return 0
+  plain_child "$ROOT/trash" "${1##*/}" || return 1
+  rm -f "$log"
+  (cd -- "$1" && MSYS2_ARG_CONV_EXCL='*' robocopy . "$(cygpath -w "$log.none")" /L /E /XJ /NFL /NJH /NJS /NC /NS /NP \
+    /R:0 /W:0 "/UNILOG:$(cygpath -w "$log")") </dev/null >/dev/null 2>&1
+  [ $? -lt 8 ] && [ -s "$log" ] || return 1
+  bad=$(cd -- "$1" && LC_ALL=C awk '
+    list == 1 { sub(/\r$/, ""); sub(/^[\t ]+/, ""); gsub(/\\/, "/"); if ($0 == "") next
+      if (top == "") top = $0; else if (index($0, top) == 1) { sub(/\/$/, ""); plain["./" substr($0, length(top) + 1)] = 1 }
+      next }
+    $0 != "." && !($0 in plain) { print; exit }
+    END { if (top == "") print "no list" }' list=1 <(iconv -f UTF-16 -t UTF-8 "$log") list=2 <(find . -xdev -type d))
+  rc=$?
+  rm -f "$log"
+  [ "$rc" = 0 ] && [ -z "$bad" ] && return 0
+  note "not a plain folder: $1/${bad#./}"; return 1
+}
 device() { stat -c %d "$1" 2>/dev/null || stat -f %d "$1" 2>/dev/null; }
 
 # use_root <path>: check it and set ROOT. Returns 1 when its drive is not
@@ -83,8 +115,9 @@ use_root() {
     case $d in */*) d=${d%/*} ;; *) break ;; esac
   done
   for d in active trash; do
-    [ ! -L "$ROOT/$d" ] || die "$d of the scratch root is a link: $ROOT/$d"
+    [ ! -L "$ROOT/$d" ] && { ! there "$ROOT/$d" || plain_child "$ROOT" "$d"; } || die "$d of the scratch root is a link: $ROOT/$d"
   done
+  ! there "$ROOT" || plain_child "${ROOT%/*}/" "${ROOT##*/}" || die "the scratch root is a link: $1"
 }
 
 # read_roots [quiet]: every listed root is checked before any is used. ROOTS:
@@ -136,19 +169,26 @@ started() {
   fi
 }
 me() { # the JSON that names this process in a lock or a run marker
-  local start winpid=''
+  local start winpid='' ns=''
   start=$(started $$) && [ -n "$start" ] || die "cannot read the start time of this process"
   if [ -n "$win" ]; then
     read -r winpid < /proc/$$/winpid && [ -n "$winpid" ] || die "cannot read the Windows id of this process"
     winpid="\"winpid\":$winpid,"
   fi
-  ME="{\"pid\":$$,$winpid\"start\":\"$start\"}"
+  # A process id means nothing in another Linux process namespace (a container).
+  if [ -z "$win" ] && [ -r /proc/self/stat ]; then
+    ns=$(readlink /proc/self/ns/pid) && [ -n "$ns" ] || die "cannot read the process namespace"
+    ns="\"ns\":\"$ns\","
+  fi
+  ME="{\"pid\":$$,$winpid$ns\"start\":\"$start\"}"
 }
-# alive <JSON of me>: 0 yes, 1 confirmed gone, 2 cannot tell. Sets KEY.
+# alive <JSON of me>: 0 yes, 1 confirmed gone, 2 cannot tell. Sets KEY, WHO.
 alive() {
-  local pid winpid start got list
-  [[ $1 =~ ^\{\"pid\":([0-9]+),(\"winpid\":([0-9]+),)?\"start\":\"([^\"]+)\"\}$ ]] || return 2
-  pid=${BASH_REMATCH[1]} winpid=${BASH_REMATCH[3]} start=${BASH_REMATCH[4]}
+  local pid winpid ns start got list
+  WHO='no readable owner'
+  [[ $1 =~ ^\{\"pid\":([0-9]+),(\"winpid\":([0-9]+),)?(\"ns\":\"([^\"]+)\",)?\"start\":\"([^\"]+)\"\}$ ]] || return 2
+  pid=${BASH_REMATCH[1]} winpid=${BASH_REMATCH[3]} ns=${BASH_REMATCH[5]} start=${BASH_REMATCH[6]}
+  WHO="process $pid${winpid:+, Windows process $winpid}"
   KEY=$pid-${start//[!0-9A-Za-z]/-}
   if [ -n "$win" ]; then
     [ -n "$winpid" ] || return 2
@@ -162,6 +202,9 @@ alive() {
       if grep -qx "$winpid" <<<"$list"; then return 0; else return 1; fi
     fi
   fi
+  if [ -z "$win" ] && [ -r /proc/self/stat ]; then
+    [ -n "$ns" ] && [ "$(readlink /proc/self/ns/pid)" = "$ns" ] || return 2
+  fi
   got=$(started "$pid") || return $?
   [ -n "$got" ] || return 2
   [ "$got" = "$start" ]
@@ -169,7 +212,7 @@ alive() {
 
 HELD=() TAKING='' ME='' MARKER=''
 # take <file>: the lock is the file. It appears whole and only once, by a hard
-# link. Waits at most 30 seconds for a live owner.
+# link. Waits at most 30 seconds for a live owner; with "once" it returns 1.
 take() {
   local file=$1 mine=$1.take.$$.$RANDOM text rc misses=0 end=$((SECONDS + 30))
   [ -n "$ME" ] || me
@@ -182,7 +225,9 @@ take() {
     rc=3
     if text=$(cat "$file" 2>/dev/null); then alive "$text"; rc=$?; fi
     case $rc in
-      0) [ "$SECONDS" -lt "$end" ] || die "busy: a running command holds the lock $file" ;;
+      0) if [ "${2:-}" = once ]; then rm -f "$mine"; TAKING=; return 1; fi
+        # Windows gives a process id to a new program after a while.
+        [ "$SECONDS" -lt "$end" ] || die "busy: $WHO holds the lock $file. If that is no scratch.sh, remove the lock by hand" ;;
       1) # Its owner is gone. The right to remove this one owner is a lock of
          # its own, so a slow second process cannot remove the next owner.
         take "$file.break-$KEY"; TAKING=$mine
@@ -191,7 +236,7 @@ take() {
       2) # Gone since the read, or not readable: only the second stops us.
         [ "$(cat "$file" 2>/dev/null)" != "$text" ] ||
           die "cannot tell whether the owner of the lock $file still runs. Nothing was changed. Remove the lock by hand when no scratch.sh runs" ;;
-      3) misses=$((misses + 1)); [ "$misses" -lt 40 ] || die "cannot make the lock $file" ;;
+      3) misses=$((misses + 1)); [ "$misses" -lt 40 ] || die "cannot make the lock $file (is the disk full, or a kind without hard links, such as exFAT?)" ;;
     esac
     sleep 0.2
   done
@@ -362,12 +407,13 @@ cmd_new() {
     rm -f "$ROOT/ledger.jsonl.new"; rmdir "$DIR"
     die "cannot record the folder in $ROOT/ledger.jsonl; no folder was made"
   fi
+  reserve
   drop
   printf '%s\n' "$DIR"
 }
 
 cmd_run() { # <id> <session> <command...>
-  local id=$1 rc
+  local id=$1 rc tmp
   open_record "$id"; mine "$2"; shift 2
   [ "$STATE" = active ] && child active "$id" || die "refused: $id is not an active scratch folder"
   [ ! -L "$DIR/tmp" ] && mkdir -p "$DIR/tmp" "$ROOT/runs" || die "cannot make the temp folder $DIR/tmp"
@@ -375,7 +421,12 @@ cmd_run() { # <id> <session> <command...>
   MARKER=$ROOT/runs/$id.$$.$RANDOM
   printf '%s\n' "$ME" > "$MARKER" || die "cannot record the run in $ROOT/runs"
   drop
-  TMPDIR=$DIR/tmp TMP=$DIR/tmp TEMP=$DIR/tmp "$@"
+  # /c/... on Windows: C:/... would split in a PATH. Git Bash itself converts
+  # it for native programs.
+  tmp=$DIR/tmp; [ -z "$win" ] || tmp=$(cygpath -u -- "$tmp") || die "cannot read the path $tmp"
+  # Only $1.. are used after the eval: it sets any name back to what it was.
+  ( set -- "$tmp" "$@"; eval "$_scratch_env" 2>/dev/null
+    export TMPDIR="$1" TMP="$1" TEMP="$1"; shift; exec "$@" )
   rc=$?
   exit "$rc"
 }
@@ -389,7 +440,7 @@ cmd_done() { # <id> <session>
   for m in "$ROOT/runs/$id".*; do
     text=$(cat "$m" 2>/dev/null) || { there "$m" || continue; }
     alive "$text"
-    case $? in 1) rm -f "$m" ;; *) die "refused: a run of $id is alive, or cannot be confirmed gone: $m" ;; esac
+    case $? in 1) rm -f "$m" ;; *) die "refused: a run of $id is alive, or cannot be confirmed gone: $WHO, $m. If that is no scratch.sh, remove that file by hand" ;; esac
   done
   ! holds_work "$from" || die "refused: $id holds $WHY"
   ! there "$ROOT/trash/$id" || die "refused: $ROOT/trash/$id exists"
@@ -423,15 +474,21 @@ cmd_restore() { # <id>
 # erase <id>: delete a trashed folder. find never enters a link or junction and
 # -xdev no other drive; links and files go first, then the empty folders.
 erase() {
-  child trash "$1" || return 1
+  child trash "$1" && only_plain "$DIR" || return 1
   find "${DIR:?}" -xdev ! -type d -delete
   crash purge-mid-delete
   child trash "$1" || return 1
   find "${DIR:?}" -xdev -type d -delete
   ! there "$DIR"
 }
-purge_root() { # returns 1 when something was kept that needs a look
-  local all rc=0
+# purge_root: marks what is due under the root lock, then deletes without it, so
+# other commands go on. Only purge touches a marked folder, and one purge at a
+# time has its own lock. Returns 1 when something was kept that needs a look.
+purge_root() {
+  local all id rc=0 due=()
+  take "$ROOT/purge.d/owner" once || { note "another purge is at work in $ROOT"; return 0; }
+  take "$ROOT/lock.d/owner"
+  now=$(date +%s) # a folder may have gone to the trash while this waited
   all=$(table) || die "cannot read the ledger $ROOT/ledger.jsonl"
   while row; do
     [ -n "$KIND" ] || continue
@@ -457,12 +514,26 @@ purge_root() { # returns 1 when something was kept that needs a look
     if [ "$STATE" != purging ]; then
       change "$ID" '.state = "purging"' || { note "kept, cannot write the ledger of $ROOT: $ID"; rc=1; continue; }
     fi
-    crash purge-after-mark
-    if ! erase "$ID"; then note "purge could not delete all of $ROOT/trash/$ID; the next purge goes on"; rc=1; continue; fi
-    change "$ID" empty || { note "cannot write the ledger of $ROOT"; rc=1; }
-    echo "purged $ID"
+    due+=("$ID")
   done <<<"$all"
+  drop
+  for id in ${due[@]+"${due[@]}"}; do
+    crash purge-after-mark
+    if ! erase "$id"; then note "purge could not delete all of $ROOT/trash/$id; the next purge goes on"; rc=1; continue; fi
+    take "$ROOT/lock.d/owner"
+    change "$id" empty || { note "cannot write the ledger of $ROOT"; rc=1; }
+    drop
+    echo "purged $id"
+  done
+  drop
   return "$rc"
+}
+# A purge needs a little space for its locks and the ledger. The reserve file
+# gives it on a full disk.
+reserve() { [ -e "$ROOT/reserve" ] || head -c 262144 /dev/zero > "$ROOT/reserve" || rm -f "$ROOT/reserve"; } 2>/dev/null
+make_space() {
+  { head -c 65536 /dev/zero > "$ROOT/space.$$"; } 2>/dev/null || rm -f "$ROOT/reserve"
+  rm -f "$ROOT/space.$$"
 }
 cmd_purge() {
   local r rc=0
@@ -470,7 +541,7 @@ cmd_purge() {
   for r in ${ROOTS[@]+"${ROOTS[@]}"}; do
     ROOT=$r
     there "$ROOT/ledger.jsonl" || continue
-    take "$ROOT/lock.d/owner"; purge_root || rc=1; drop
+    make_space; purge_root || rc=1; reserve
   done
   return "$rc"
 }
