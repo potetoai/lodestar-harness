@@ -148,6 +148,9 @@ part_scope() {
   state_is on 'DG1 a folder without git can be a project'
   CWD=$H/plain/deep; PROJECT=$H/plain/deep; state_is on 'DG1 a folder inside it counts too'
   CWD=$H/plain2 PROJECT=$H/plain2; state_is off 'DG1 a folder with a longer name does not'
+  mkdir -p "$H/stray"; echo "gitdir: $H/nowhere" > "$H/stray/.git"; CWD=$H/stray PROJECT=$H/stray
+  state_is off 'DG1 a project git cannot read, not on the list, stays off'
+  echo garbage > "$H/stray/.git"; state_is on 'DG1 a .git the guard cannot read is blocked'
   CWD=''; unset PROJECT
   run gd off; state_is on 'DG1 the script has no "off" for an agent'
   for line in 'tắt chốt xóa' 'delete guard off' 'TẮT CHỐT XOÁ' 'tat chot xoa' $'first a word\ntắt chốt xóa'; do
@@ -339,6 +342,28 @@ no wsl rm new.txt
 no trap 'rm -rf "$t"' EXIT
 no bash <<'X'@Nrm new.txt@NX
 no bash <<< 'rm new.txt'
+no bash -euo pipefail -c 'rm -rf new'
+no bash -o pipefail -c 'rm -rf new'
+no bash --rcfile x -c 'rm -rf new'
+no bash --init-file x -c 'rm -rf new'
+no zsh -o errexit -c 'mv a b'
+no bash -eo pipefail <<'X'@Nrm -rf new@NX
+no bash +o posix -c 'rm -rf new'
+ok bash -euo pipefail -c 'ls -la; echo rm'
+ok bash -o pipefail tool.sh -c 'rm x'
+no cmd //c "move new.txt keep.log"
+no cmd //c copy new.txt keep.log
+no cmd //c "git clean -fdx"
+no cmd /d /c "git clean -fdx"
+no function dep { cp new.txt keep.log; }; dep
+no function dep { git clean -fdx; }; dep
+no function dep() { rm -rf new; }; dep
+no function dep@N{@Nrm -rf new@N}
+no function dep ( rm -rf new )
+ok function dep { rm -f @S/f.txt; }; dep
+no git clean -fdx -enode_modules
+no git clean -fdx -e node_modules
+ok git clean -ndx -enode_modules
 no cat <<'X' | bash@Nrm new.txt@NX
 ok bash -c 'npm test > out.log'
 ok bash -c 'ls -la'
@@ -351,6 +376,8 @@ no node -e 'fs.unlinkSync("new.txt")'
 no node -e 'fs.rm("new", cb)'
 no node -e 'fs.unlink("new.txt", cb)'
 no node -e 'fs.rmdirSync("new")'
+no node -e 'require("fs").rm("new", cb)'
+no node -e 'fs.promises.rm("new")'
 ok python -c 'print("cp and mv")'
 ok node -e 'console.log(1)'
 no ssh host 'rm -rf /srv/x'
@@ -358,6 +385,13 @@ no ssh host rm /srv/x
 no docker exec web rm -rf /srv/x
 no docker run --rm img sh -c 'find / -delete'
 no adb shell rm /sdcard/x
+no docker-compose exec db rm -rf /data
+no docker compose -f a -p b exec db rm -rf /data
+no docker compose -f a -p b run --rm db rm -rf /data
+no kubectl exec pod -- rm -rf /data
+no kubectl -n x exec pod rm -rf /data
+ok kubectl exec pod -- ls
+ok docker compose -f a exec db ls
 ok ssh host 'cp a b'
 ok docker exec web cp a b
 ok docker run --rm img npm test
@@ -447,6 +481,10 @@ E
   echo secret > "$H/wt/local.log"
   bash_call "git worktree remove $H/wt"; t 'DG4 worktree remove with an ignored file is blocked' blocked
   t 'DG4 the message names the ignored file' said 'local\.log'
+  git -C "$P" config status.showUntrackedFiles no
+  bash_call "git worktree remove $H/wt"; t 'DG4 the same with status.showUntrackedFiles=no' blocked
+  U=$H/untracked; { new_repo "$U" && echo a > "$U/a" && commit "$U" && git -C "$U" config status.showUntrackedFiles no && echo b > "$U/b"; } >/dev/null 2>&1 || broken 'fixture: untracked'
+  bash_call "git -C $U reset --hard"; t 'DG4 reset --hard sees an untracked file with status.showUntrackedFiles=no' blocked
 }
 
 # --- DG5 ---------------------------------------------------------------------
@@ -467,6 +505,17 @@ ok ls; mv -n new.txt keep.log
 ok cp -n "$A" "$B"
 no mv new.txt keep.log
 no cp new.txt keep.log
+no cp changed.txt{.example,}
+no mv keep.log{.new,}
+no cp -f {src/a.txt,keep.log}
+no cp *.log
+no cp --parents box/new.txt out
+ok cp -n --parents box/new.txt out
+ok cp --parents box/new.txt @S
+no mv new.txt box/new.txt src
+no cp new.txt box/new.txt src
+no cat saved.txt ->keep.log
+ok echo "a->keep.log"
 no cp new.txt changed.txt
 no cp new.txt box
 no cp -t box new.txt
@@ -527,6 +576,16 @@ part_pwsh() {
   begin pwsh; OWNID=$ID; TOOL=PowerShell
   table DG6 <<'E'
 no Remove-Item new.txt
+no Write-Host "PR #5"; Remove-Item new -Recurse
+no $c='#fff'; Set-Content keep.log $c
+no Write-Output it`'s; Remove-Item new; Write-Output it`'s
+no Get-Item a#b; Remove-Item new
+no Get-ChildItem <# note #>; Remove-Item new
+no Write-Host "a `" # b"; Remove-Item new
+no $a = @'@Nit's #1@N'@@NRemove-Item new
+ok Get-ChildItem # Remove-Item new
+ok Get-ChildItem <# Remove-Item new; del x #>
+ok Write-Host 'it''s; del x'
 no remove-item -Recurse -Force new
 no Get-ChildItem *.log | Remove-Item
 no ri new.txt
@@ -560,6 +619,7 @@ no git reset --hard
 no git checkout -- changed.txt
 no robocopy a b /MIR
 no cmd /c "del new.txt"
+no powershell -c "Write-Host 'a #1'; Remove-Item new"
 no wsl rm new.txt
 no Remove-Item @S/f.txt
 ok Get-ChildItem
@@ -740,6 +800,10 @@ part_approve() {
   run gd move "$CODE"; t 'DG11 a code older than 7 days does not work' kept
   prompt "xóa $CODE"; t 'DG11 approving an old code says so' said 'old|7 days|expired'
   sec; fresh; prompt 'hello'; t 'DG11 any other message prints nothing' passed
+  fresh; prompt "cái này là gì vậy?"$'\n'"$out"; run gd move "$CODE"; t 'DG11 the pasted output of ask does not approve' kept
+  fresh; prompt "$(sed -n '/owner types/,$p' <<<"$out")"; run gd move "$CODE"; t 'DG11 its last lines pasted alone do not approve' kept
+  fresh; prompt "Delete list $CODE."$'\n'"xóa $CODE"; run gd move "$CODE"; t 'DG11 a message that holds the list does not approve' kept
+  fresh; prompt "look:"$'\n\n'"    xóa $CODE"; run gd move "$CODE"; t 'DG11 an indented code block does not approve' kept
 }
 
 # --- DG12 --------------------------------------------------------------------
