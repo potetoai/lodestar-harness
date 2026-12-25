@@ -50,22 +50,30 @@ run, PR.
 
 Phase 1.
 
-- SC1. `new <name>`, run in a project, creates an empty folder with a unique id
-  under `active` of the root on the project's own drive, records id, project
-  folder, session id when known, and creation time in that root's ledger, and
-  prints the path. Two calls with one name give two folders.
+- SC1. `new <name>`, run in a project, creates an empty folder with a unique
+  id under `active` of the root on the project's own drive, records id,
+  project folder, session id when known, and creation time in that root's
+  ledger, and prints the path. Two calls with one name give two folders. The
+  project is the resolved top level of the git worktree holding the current
+  folder; without git, the resolved current folder. Two worktrees are two
+  projects. Projects match only when equal, never by prefix.
 - SC2. Unless SC3 or SC4 refuses, `done <id>` moves a recorded folder to the
   trash of the same root. The move deletes nothing. A successful `done` then
   runs `purge`; a purge failure is reported and does not undo the `done`.
 - SC3. `done` refuses, and changes nothing, for an id not in the ledger, a
   damaged record, a recorded folder that does not resolve to a direct child of
-  `active` (links, `..`, letter case, `C:/` and `/c/` treated as one), and a
-  folder recorded for another project.
+  `active` (links, `..`, letter case, `C:/` and `/c/` treated as one), a
+  folder recorded for another project, and a folder recorded for another or an
+  unknown session, unless the command names that recorded session (`--session
+  <recorded id>`, or `--session unknown`). A session continued after a clear
+  uses this form.
 - SC4. `done` refuses, and names it, for a folder holding at any depth: a
-  linked git worktree; or a repository with a remote that has uncommitted
-  changes, untracked files that git does not ignore, stashes, or commits on no
-  remote. A repository with no remote is moved like other content and stays
-  restorable for 7 days. If git cannot read a repository, `done` refuses.
+  linked git worktree; a repository, with or without a remote, bare ones
+  included, that has a linked worktree registered; or a repository with a
+  remote that has uncommitted changes, untracked files that git does not
+  ignore, stashes, or commits on no remote. A repository with no remote is
+  moved like other content and stays restorable for 7 days. If git cannot read
+  a repository, `done` refuses.
 - SC5. `restore <id>` puts a trashed folder back in `active` with the same
   content. It refuses to overwrite an existing path.
 - SC6. `purge` deletes only recorded folders that have been in the trash for 7
@@ -78,10 +86,10 @@ Phase 1.
   touched.
 - SC7. `purge` never follows a symlink or a Windows junction: the target's
   content is intact afterwards.
-- SC8. A root that is empty, relative, a drive, the home folder, a link, or
-  inside a git repository stops the command with an error. A root on a drive
-  that is not connected is skipped and named; it does not stop work on other
-  roots.
+- SC8. A root that is empty, relative, a drive, the home folder, a link, a
+  folder whose `active` or `trash` is a link, or inside a git repository stops
+  the command with an error. A root on a drive that is not connected is
+  skipped and named; it does not stop work on other roots.
 - SC9. Commands that change state hold one lock per root; a second waits or
   stops with an error, changing nothing. `done` and `restore` move by rename
   only, never by copy and delete; a failed move leaves the source complete and
@@ -96,11 +104,20 @@ Phase 1.
   one place, `list` shows it, and `purge` keeps it unless a valid trash time
   was recorded. `restore` clears the trash time; `done` also clears any
   earlier one before it moves the folder, and records the new one after,
-  starting a new 7 days.
+  starting a new 7 days. Every ledger change is written to a new file beside
+  it and renamed over it. A crash or failed write in any command leaves the
+  old or the new ledger complete, with all other records intact. If `new`
+  cannot record a folder, it fails and prints no path. Changes to
+  `scratch-roots.txt` hold their own lock and use the same write-and-rename.
+  `new` lists the root before it creates a folder in it. Two first calls on
+  different drives leave both roots listed.
 - SC10. `run <id> -- <command>` runs the command with `TMPDIR`, `TMP` and
   `TEMP` set to a folder inside that scratch folder, in a form Windows
-  programs can read, and returns the command's exit code. A test shows a
-  pytest or Python temp folder lands there.
+  programs can read, and returns the command's exit code. `run` refuses an id
+  that is not active or that SC3 would refuse. It does not hold the root lock
+  while the command runs. `done` refuses, and names it, while a `run` for that
+  folder is alive or cannot be confirmed gone, by the process rule of SC9. A
+  test shows a pytest or Python temp folder lands there.
 - SC11. At session start a hook starts `purge` for every listed root in the
   background. It delays the session by at most 2 seconds, and a failure never
   blocks the session.
@@ -108,8 +125,9 @@ Phase 1.
   project, age and size, and marks an active folder older than 7 days as left
   over. Nothing active is ever trashed or deleted because of its age.
 - SC13. Installing keeps every other hook and setting, and running it twice
-  changes nothing the second time. Invalid settings JSON stops the install and
-  leaves the file unchanged.
+  changes nothing the second time. Invalid settings JSON, an existing empty
+  file included, stops the install with an error and leaves the file
+  unchanged.
 - SC14. The tests run in a scratch home and roots, never the real ones. Before
   merge they run on Windows, junctions and drive spellings included, with none
   skipped, and the PR records the result. A skipped test prints that it was
@@ -156,6 +174,15 @@ days in the trash (SC4); trashed files use space until then.
 - MAJOR: SC9 a folder change in a subshell is carried on too far. Proposed: a covered delete with a relative path after any folder change in the command is blocked. Left to the owner (run limit).
 - MINOR: SC14 "ledger unchanged" against clearing an earlier trash time. Proposed: "except that an earlier trash time may be cleared". Left to the owner (run limit).
 - Runs 1 to 4 covered the first draft of all phases, with its numbers. The criteria were then split; run 5 is a full run on phase 1.
+- Run 5 (full, 2026-12-25): phase 1, SC1 to SC15; did not read `enforcement/test.sh`, `setup-machine.sh`, `rules/`. Every fix is stricter, so the owner's words of 2026-12-25 cover it.
+- BLOCKER: SC4 passed a scratch repository that owns a worktree outside. Fixed.
+- MAJOR: SC3 let a session trash another session's folder. Fixed.
+- MAJOR: SC1 "project folder" undefined. Fixed.
+- MAJOR: SC10 `done` during a `run`, `run` on any id, `run` and the lock. Fixed.
+- MAJOR: SC9 a cut-short ledger loses every record. Fixed.
+- MAJOR: SC9 `scratch-roots.txt` had no lock. Fixed.
+- MINOR: SC8 `active` or `trash` as a link. Fixed.
+- MINOR: SC13 an empty settings file reported success. Fixed.
 
 ## 4. Phase 2 draft (not approved for build)
 
