@@ -484,6 +484,7 @@ the list as the agent shows it.
 | 2026-12-25 | Phase 1: third review (8a35536) found 2 MAJOR, 1 MINOR; tests for them, then fixed | |
 | 2026-12-25 | Phase 1 merged | #282 |
 | 2026-12-25 | Phase 2: section 4 rewritten as criteria DG1 to DG15; critic runs 1 to 3 found 7 BLOCKER and 15 MAJOR, all fixed | |
+| 2026-12-25 | Phase 2a: failing tests for DG1 to DG15 written (`enforcement/test-delete-guard.sh`) | |
 
 ## Decision log
 
