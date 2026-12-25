@@ -655,7 +655,7 @@ my $CODE = qr/rmtree|os\.remove|os\.unlink|\.unlink\(|rmSync|unlinkSync|\.rm\(|f
 my $PWSH = qr/(?:^|[;|&({\n=])\s*(?:remove-item|ri|rm|rmdir|rd|del|erase|clear-content|clc|move-item|mi|move|mv|copy-item|cpi|copy|cp|set-content|sc|out-file|tee-object|tee)(?![\w-])|(?:\.|::)delete\s*\(|(?:^|[;|&({\n=])\s*(?:new-item|ni)\b[^;|\n]*\s-f(?:o(?:r(?:ce?)?)?)?(?![\w])/i;
 my $CMD = qr/(?<![\w.\$-])(?:del|erase|move|copy|(?:rd|rmdir)\b[^&|]*\/s)(?![\w-])/i;
 # In a text for cmd they count only where a command starts.
-my $CMD_START = qr/(?:^|[&|(\n]|\b(?:do|else)\s|\bif\s[^&|\n]*\s)\s*\@?(?:call\s+)?(?:(?:del|erase|move|copy)(?![\w-])|(?:rd|rmdir)\b[^&|]*\/s(?![\w-]))/i;
+my $CMD_START = qr/(?:^|[&|(\n]|\b(?:do|else)\s|\b(?:if|start)\s(?:[^&|\n]*\s)?|\/[ckr]\s)\s*["'\@]*(?:call\s+)?(?:(?:del|erase|move|copy)(?![\w-])|(?:rd|rmdir)\b[^&|]*\/s(?![\w-]))/i;
 sub looks { # covered forms in a shell text, in mode "text" or "remote"
   my ($text, $m) = @_;
   my @keep = @bad; my ($c) = do { local ($mode, $raw) = ($m, $raw); my $l = eval { Reader->new($text)->run }; $l ? do { judge($l); scalar(@bad) > @keep } : $text =~ /\bgit\b.*\b(clean|reset|checkout|restore|switch|stash|worktree|rm)\b|\s-delete\b/s };
@@ -681,11 +681,11 @@ sub pwsh_hit {
   return 1 if $in && ($t =~ $CMD || $t =~ $CODE || $t =~ $WORDS || $t =~ /remove-item/i);
   # Strings, escapes and comments go in one pass, so none of them can hide code behind another.
   my $q = '';
-  while ($t =~ /\G(?:(\@'[ \t]*\n.*?\n'\@|'(?:[^']|'')*')|(\@"[ \t]*\n.*?\n"\@|"(?:[^"`]|`.|"")*")|`(.)|<#.*?#>|(?<![^\s;(){}|&])#[^\n]*|([^'"`#<\@]+|.))/gs) {
+  while ($t =~ /\G(?:(\@'[ \t]*\n.*?\n'\@|'(?:[^']|'')*')|(\@"[ \t]*\n.*?\n"\@|"(?:[^"`\$]++|`.|""|\$(\((?:[^()]++|(?3))*+\))|\$)*+")|`(.)|<#.*?#>|(?<![^\s;(){}|&])#[^\n]*|([^'"`#<\@]+|.))/gs) {
     if (defined $1) { $q .= "'q'"; return 1 if $in && looks(substr($1, 1, -1), 'text') }
     elsif (defined $2) { my $s = substr $2, 1, -1; my $sub = join ' ; ', inner_code($s); $q .= "'q'" . ($sub ne '' ? " ( $sub ) 'q'" : ''); return 1 if $in && looks($s, 'text') }
-    elsif (defined $3) { $q .= $3 =~ /\w/ ? $3 : $3 eq "\n" ? ' ' : 'q' }
-    elsif (defined $4) { $q .= $4 }
+    elsif (defined $4) { $q .= $4 =~ /\w/ ? $4 : $4 eq "\n" ? ' ' : 'q' }
+    elsif (defined $5) { $q .= $5 }
     else { $q .= ' ' }
   }
   return 1 if $q =~ $PWSH;
@@ -766,7 +766,7 @@ sub run_words { # the program and its arguments; $c carries heredocs and the pip
   }
   return text('eval', 'shell', rest(@a)) if $n eq 'eval';
   if ($n eq 'trap') { return @a ? text('trap', 'shell', $a[0]{v}) : undef }
-  if ($n eq 'cmd') { shift @a while @a && $a[0]{v} =~ m{^//?[a-z](:\w+)?$}i }
+  if ($n eq 'cmd') { shift @a while @a && $a[0]{v} =~ m{^//?[a-z](:\w+)?$}i; if (@a && $a[0]{v} =~ m{^//?[a-z]\s+(?=\S)}i) { $a[0] = { %{$a[0]}, v => $' } } }
   return text('cmd', 'cmd', rest(@a) . "\n" . $stdin->()) if $n eq 'cmd';
   return text($n, 'pwsh', join(' ', map { my $v = $_->{v}; $v =~ /^-(c|command)$/i ? "\n" : $v } @a) . "\n" . $stdin->()) if $n =~ /^(powershell|pwsh)$/;
   return text('wsl', 'shell', rest(@a) . "\n" . $stdin->()) if $n eq 'wsl';

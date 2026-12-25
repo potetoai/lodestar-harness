@@ -490,7 +490,7 @@ the list as the agent shows it; forms no criterion names, such as
 | 2026-12-25 | Phase 2a: failing tests for DG1 to DG15 written (`enforcement/test-delete-guard.sh`) | |
 | 2026-12-25 | Phase 2a: guard built, all test parts green on Windows; replay (DG15) over 14 days: 1506 of 16,599 Bash commands blocked (9%) | |
 | 2026-12-25 | Phase 2a: review of 315b2d1 found 3 BLOCKER, 6 MAJOR, 5 MINOR; failing tests for them, then fixed; replay now 1518 of 16,622 (9%) | #283 |
-| 2026-12-25 | Phase 2a: second review (b4648c9) approved, 3 MINOR false blocks fixed with tests | #283 |
+| 2026-12-25 | Phase 2a: second review (b4648c9) approved, 3 MINOR false blocks fixed with tests; third (8dcd580) found 1 MAJOR in those fixes, fixed with tests | #283 |
 
 ## Decision log
 

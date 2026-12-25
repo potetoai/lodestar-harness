@@ -358,6 +358,12 @@ no cmd //c "for %i in (*.log) do del %i"
 no cmd //c "cd src && @del a.txt"
 ok cmd //c "npm run copy"
 ok cmd //c "echo move on"
+no cmd "/c del x.txt"
+no cmd "/c rmdir /s /q dist"
+no cmd "/c git clean -fdx"
+no cmd //c 'forfiles /p logs /d -30 /c "cmd /c del @path"'
+no cmd //c "start /b del x.txt"
+no cmd //c '"del" x.txt'
 no cmd //c "git clean -fdx"
 no cmd /d /c "git clean -fdx"
 no function dep { cp new.txt keep.log; }; dep
@@ -598,6 +604,8 @@ ok Write-Host "<td>$($x.Name)</td>"
 ok Write-Host "$($a.Count) > 5"
 ok Write-Host "Found $($x.Count) files; del later"
 no Write-Host "Total: $(Remove-Item new)"
+no Write-Host "x $(Get-ChildItem "dir" | Remove-Item)"
+ok Write-Host "x $(Get-ChildItem "dir") y"; Write-Host "a; del b"
 no Write-Host "a $(Get-Item (Join-Path a b) | Remove-Item) b"
 no remove-item -Recurse -Force new
 no Get-ChildItem *.log | Remove-Item
