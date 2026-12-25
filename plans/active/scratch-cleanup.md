@@ -469,7 +469,10 @@ Accepted limits: a file or link that appears between the check and the
 command, and a folder in own scratch swapped for a link in the same call; programs
 that overwrite through their own flags (`tar`, `unzip -o`, `curl -o`, `sed -i`);
 Edit and Write of files outside DG7, which need a Read first; the owner sees
-the list as the agent shows it.
+the list as the agent shows it; forms no criterion names, such as
+`git reset --merge`, `git checkout-index -f`, `git submodule foreach`, `npx rimraf`,
+`uv run python -c`, `su -c`, `flock`, `busybox mv`, `coproc`, and in PowerShell `iex`,
+`return` or `&` before a covered form.
 
 ## Progress log
 
@@ -486,6 +489,7 @@ the list as the agent shows it.
 | 2026-12-25 | Phase 2: section 4 rewritten as criteria DG1 to DG15; critic runs 1 to 3 found 7 BLOCKER and 15 MAJOR, all fixed | |
 | 2026-12-25 | Phase 2a: failing tests for DG1 to DG15 written (`enforcement/test-delete-guard.sh`) | |
 | 2026-12-25 | Phase 2a: guard built, all test parts green on Windows; replay (DG15) over 14 days: 1506 of 16,599 Bash commands blocked (9%) | |
+| 2026-12-25 | Phase 2a: review of 315b2d1 found 3 BLOCKER, 6 MAJOR, 5 MINOR; failing tests for them, then fixed; replay now 1518 of 16,622 (9%) | #283 |
 
 ## Decision log
 
@@ -503,3 +507,5 @@ the list as the agent shows it.
 | 2026-12-25 | Phase 2 in two PRs: 2a guard and approvals, 2b the exception list. The guard reads one delete form only; approved items are moved to the trash, not deleted |
 | 2026-12-25 | Test fixtures corrected while building 2a: the DG1 state check uses `rm -rf src` (a missing file may be deleted by DG2), the age test finds the list by file name, the DG13 fake tools really stand on `PATH`, the long command is written to a file; and the 2 fixture fixes of bfd6f91 |
 | 2026-12-25 | Proposed to the owner with the 2a PR: also take `cd <literal path>` followed by `;` or a new line as the base folder when that folder exists. It would lower the blocked share from 9% to about 6%. It loosens "Words", so it is not built |
+| 2026-12-25 | Review fix M6 follows DG1 over DG13: when git fails, the guard reads `.git` itself, and a project that is surely not on the list passes; one on the list or unclear is still blocked |
+| 2026-12-25 | Review fix M5: a message that holds the output of `ask`, or a line indented by four spaces, does not approve; the owner types the code in a message of its own |

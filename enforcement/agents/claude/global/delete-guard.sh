@@ -37,10 +37,12 @@ else
   text=${text//\\\\/}; text=${text//\\[nrt]/ }; text=${text//\\u003e/>}
   # A redirect that replaces nothing is no covered word.
   if ! [[ $text =~ lodestar|ledger|trash|delete-guard|scratch-roots ]]; then text=${text//>>/}; fi
-  for quiet in '> /dev/null' '>/dev/null' '>&1' '>&2' '->' '=>' '> $null' '>$null'; do text=${text//"$quiet"/}; done
+  for quiet in '> /dev/null' '>/dev/null' '>&1' '>&2' '> $null' '>$null'; do text=${text//"$quiet"/}; done
   text="${text//[\\\"\']/} ${text//[\\\"\']/ }"
   covered='>|(^|[^a-z0-9_])(rm|mv|cp|ln|tee|unlink|unlinkSync|shred|truncate|rmtree|rmSync|rmdirSync|remove|del|erase|rd|rmdir|robocopy)([^a-z0-9_]|$)'
   covered+='|-delete|--del|git.*[^a-z](clean|worktree|stash|reset|checkout|switch|restore|merge|rebase|cherry-pick|pull)([^a-z]|$)'
+  cmd='(^|[^a-z0-9_])cmd([^a-z0-9_]|$)'
+  if [[ $text =~ $cmd ]]; then covered+='|(^|[^a-z0-9_])(move|copy)([^a-z0-9_]|$)'; fi
   if [[ $in =~ \"tool_name\":\ ?\"PowerShell\" || $text =~ powershell|pwsh ]]; then
     covered+='|delete *\(|(clear|set)-content|(remove|move|copy|new)-item|out-file|tee-object|(^|[^a-z0-9_])(ri|clc|move|mi|copy|cpi|sc|ni)([^a-z0-9_]|$)'
   fi

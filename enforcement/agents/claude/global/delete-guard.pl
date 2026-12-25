@@ -81,6 +81,14 @@ sub scratch { # scratch <kind:path>...: asks scratch.sh once for all of them
 # --- projects (DG1) --------------------------------------------------------------
 # project <folder>: the keys that can be in the list: its repository, or itself.
 my %project_of;
+sub by_hand { # what git calls the common folder, read from the files when git fails
+  my $d = shift; my $c = "$d/.git";
+  if (!-d $c) {
+    return '' unless (slurp($c) // '') =~ /^gitdir: *(\S.*?)\s*$/; $c = posix($1); $c = "$d/$c" unless $c =~ m{^/};
+    if (defined(my $x = slurp("$c/commondir"))) { $x =~ s/\s+$//; $x = posix($x); $c = $x =~ m{^/} ? $x : "$c/$x" } else { $c =~ s{/worktrees/[^/]+/*$}{} }
+  }
+  return 'git ' . key($c);
+}
 sub project {
   my $dir = shift;
   return $project_of{$dir} if $project_of{$dir};
@@ -92,7 +100,7 @@ sub project {
   my $id = "dir $k";
   if ($repo) {
     my ($o, $rc) = git($d eq '' ? '/' : "$d/", 'rev-parse', '--git-common-dir'); chomp $o;
-    if ($rc || $o eq '') { $git_failed = 1; $id = '' }
+    if ($rc || $o eq '') { $git_failed = 1; $id = by_hand($d) }
     else { $o = posix($o); $o = "$d/$o" unless $o =~ m{^/}; $id = 'git ' . key($o) }
   }
   return $project_of{$dir} = $id;
@@ -277,6 +285,7 @@ sub turn_off {
       if (!@{$cmd->{words}} && !$w->{q}) { # reserved words
         my $v = $w->{m};
         if ($v =~ /^(then|elif|else|do|if|while|until|\{|!)$/) { $o->{depth}++ if $v =~ /^(if|while|until|\{)$/; $cmd->{redirs} && @{$cmd->{redirs}} or $o->{cmd} = undef; $o->{func} = 0; next }
+        if ($v eq 'function') { substr($o->{s}, $o->{p}) =~ /^[ \t]+[^\s(){}<>;&|]+(?:[ \t]*\([ \t]*\))?/ or die "function without a name\n"; $o->{p} += length $&; $o->{cmd} = undef; next }
         if ($v eq 'time') { substr($o->{s}, $o->{p}) =~ /^(?:[ \t]+-p(?=\s))?/; $o->{p} += length $&; @{$cmd->{redirs}} or $o->{cmd} = undef; next }
         if ($v =~ /^(fi|done|\})$/) { $o->{depth}--; $o->{cmd} = undef; next }
         if ($v eq 'esac' && $close eq 'esac') { $o->{cmd} = undef; $o->{esac} = 1; return }
@@ -403,20 +412,20 @@ sub tree_replaces { # copying the folder $from over the folder $to
 }
 my $KEEP = 'Use mv -n or cp -n, or a new name.';
 sub do_copy {
-  my ($name, @a) = @_; my ($n, $f, $dir, $notdir, @o, $end);
+  my ($name, @a) = @_; my ($n, $f, $dir, $notdir, $parents, %last, @o, $end);
   for (my $i = 0; $i < @a; $i++) {
     my $w = $a[$i]; my $v = $w->{v};
     if ($end || $w->{dyn} || $v !~ /^-./) { push @o, $w; next }
     if ($v eq '--') { $end = 1 }
     elsif ($v =~ /^--(help|version)$/) { return }
-    elsif ($v =~ /^--target-directory(?:=(.*))?$/s) { $dir = defined $1 ? { v => $1, m => $1 } : $a[++$i] }
-    elsif ($v =~ /^--no-c/) { $n = 1 } elsif ($v =~ /^--fo/) { $f = 1 } elsif ($v =~ /^--no-t/) { $notdir = 1 }
+    elsif ($v =~ /^--t[a-z-]*(?:=(.*))?$/s) { $dir = defined $1 ? { v => $1, m => $1 } : $a[++$i] }
+    elsif ($v =~ /^--no-c/) { $n = 1 } elsif ($v =~ /^--fo/) { $f = 1 } elsif ($v =~ /^--no-t/) { $notdir = 1 } elsif ($v =~ /^--pa/) { $parents = 1 }
     elsif ($v eq '-S' || $v eq '--suffix') { $i++ }
     elsif ($v =~ /^-[a-zA-Z]+$/) { $n = 1 if $v =~ /n/; $f = 1 if $v =~ /f/; $notdir = 1 if $v =~ /T/; $dir = $a[++$i] if $v =~ /t$/ }
     elsif ($v =~ /^-t(.+)/s) { $dir = { v => $1, m => $1 } }
   }
   return bad($name, 'it can overwrite a file') if $mode;
-  my $to = $dir // (@o > 1 || @o && $o[-1]{dyn} ? pop @o : return);
+  my $to = $dir // (@o > 1 || @o && ($o[-1]{dyn} || $o[-1]{brace} || $o[-1]{glob}) ? pop @o : return);
   my ($p, $why) = path_of($to);
   my @own_src = $name eq 'mv' && defined $p && !$replay ? grep { my ($ok) = own_word($_, 't'); !$ok } @o : ();
   if ($name eq 'mv') {
@@ -437,11 +446,13 @@ sub do_copy {
   }
   $wrote_elsewhere = 1;
   return if $n && !$f;
+  return bad($name, 'with --parents the guard cannot tell which files it replaces', $KEEP) if $parents;
   return bad($name, "$to->{v}: $why", "$LITERAL $KEEP") unless defined $p;
   for my $w (@o) {
     my ($s, $no) = path_of($w); return bad($name, "$w->{v}: $no", "$LITERAL $KEEP") unless defined $s;
-    next if $dry || $replay;
     $s =~ s{/+$}{}; my ($last) = $s =~ m{([^/]+)$};
+    return bad($name, "two sources are called $last, and one can replace the other", $KEEP) if defined $last && $last ne '.' && $last{$fold ? lc $last : $last}++;
+    next if $dry || $replay;
     my $merge = $name eq 'cp' && -d $s;
     my $into = -d $p && !$notdir ? (($last // '.') eq '.' ? $p : "$p/$last") : $p;
     my $r = $merge && -d $into ? tree_replaces($s, $into) : $name eq 'mv' && -d $s && -d $into ? '' : replaces($into);
@@ -456,12 +467,12 @@ sub do_ln {
     my $v = $a[$i]{v};
     if ($a[$i]{dyn} || $v !~ /^-./) { push @o, $a[$i] }
     elsif ($v =~ /^--force/) { $f = 1 } elsif ($v =~ /^--no-/) { $nd = 1 }
-    elsif ($v =~ /^--target-directory(?:=(.*))?$/s) { $dir = defined $1 ? { v => $1, m => $1 } : $a[++$i] }
+    elsif ($v =~ /^--t[a-z-]*(?:=(.*))?$/s) { $dir = defined $1 ? { v => $1, m => $1 } : $a[++$i] }
     elsif ($v =~ /^-[a-zA-Z]+$/) { $f = 1 if $v =~ /f/; $nd = 1 if $v =~ /[nT]/; $dir = $a[++$i] if $v =~ /t$/ }
   }
   return bad('ln', 'it can replace a file') if $mode;
   return if !@o;
-  my $to = $dir // (@o > 1 ? pop @o : { v => '.', m => '.' }); my ($p, $why) = path_of($to);
+  my $to = $dir // (@o > 1 || $o[-1]{dyn} || $o[-1]{brace} || $o[-1]{glob} ? pop @o : { v => '.', m => '.' }); my ($p, $why) = path_of($to);
   if ($f) {
     return bad('ln -f', "$to->{v}: $why", $LITERAL) unless defined $p;
     my $ok = own('f', $p) || own('i', $p) && -d $p;
@@ -499,7 +510,7 @@ sub overwritten { # files the commit has, git does not track now, and the disk h
 }
 sub names { my @n = @_; join(', ', @n > 5 ? (@n[0 .. 4], '...') : @n) }
 sub rev_ok { my ($d, $r) = @_; return 1 if $dry || $replay; return 0 if $r =~ /^-/; my (undef, $rc) = git($d, 'rev-parse', '-q', '--verify', "$r^{commit}"); !$rc }
-sub dirty { my ($d, @a) = @_; return '' if $dry; if ($replay) { $depends = 1; return '' } my ($o, $rc) = git($d, 'status', '--porcelain', @a); $rc ? '?? (git cannot read the repository)' : $o }
+sub dirty { my ($d, @a) = @_; return '' if $dry; if ($replay) { $depends = 1; return '' } my ($o, $rc) = git($d, 'status', '--porcelain', (grep { /^--untracked/ } @a) ? () : '--untracked-files=normal', @a); $rc ? '?? (git cannot read the repository)' : $o }
 sub no_overwrite {
   my ($form, $d, $rev) = @_;
   my @o = overwritten($d, $rev) or return 1;
@@ -522,7 +533,15 @@ sub do_git {
     return 1 if $known && ($dry || $replay || -d $d);
     bad($form, 'the guard cannot tell which repository this is', 'Name it with a literal git -C <path>.'); 0;
   };
-  if ($sub eq 'clean') { bad('git clean', 'it deletes files that are not in git') if $has->(qr/^(-[a-zA-Z]*f|--force)/) && !$has->(qr/^(-[a-zA-Z]*n|--dry-run)/); return }
+  if ($sub eq 'clean') {
+    my ($go, $look);
+    for (my $i = 0; $i < @a; $i++) {
+      my $v = $a[$i]{v}; last if $v eq '--'; next if $a[$i]{dyn};
+      if ($v =~ /^--f/) { $go = 1 } elsif ($v =~ /^--d/) { $look = 1 } elsif ($v =~ /^--exclude$/) { $i++ }
+      elsif ($v =~ /^-([a-zA-Z]+)(.*)/s) { my ($l, $e) = split /e/, $1, 2; $go = 1 if $l =~ /f/; $look = 1 if $l =~ /n/; $i++ if defined $e && $e eq '' && $2 eq '' }
+    }
+    bad('git clean', 'it deletes files that are not in git') if $go && !$look; return;
+  }
   if ($sub eq 'rm') {
     return if $has->(qr/^(--cached|--dry-run|-[a-z]*n[a-z]*)$/);
     return bad('git rm', 'it deletes files') if $mode || $has->(qr/^(--force|-[a-z]*f)/);
@@ -537,8 +556,8 @@ sub do_git {
     my ($w) = grep { $_->{dyn} || $_->{v} !~ /^-/ } @a; return unless $w;
     my ($p, $why) = path_of($w); return bad('git worktree remove', "$w->{v}: $why", $LITERAL) unless defined $p;
     return bad('git worktree remove', "$w->{v} is not a folder") unless $dry || $replay || -d $p;
-    my @i = map { /^!! (.*)/ ? $1 : /^\?\? \(git/ ? 'git cannot read it' : () } split /\n/, dirty($p, '--ignored');
-    bad('git worktree remove', 'it would delete ignored files: ' . names(@i), 'Move what is needed away with mv -n.') if @i;
+    my @i = map { /^\?\? \(git/ ? 'git cannot read it' : /^(?:!!|\?\?) (.*)/ ? $1 : () } split /\n/, dirty($p, '--ignored');
+    bad('git worktree remove', 'it would delete files git does not hold: ' . names(@i), 'Move what is needed away with mv -n.') if @i;
     return;
   }
   my $all_clean = sub { my ($form, @s) = @_; my $o = dirty($d, @s); return 1 if $o eq ''; bad($form, 'there is work that is not in git: ' . names(map { substr $_, 3 } split /\n/, $o), $STASH); 0 };
@@ -632,12 +651,12 @@ sub do_git {
 # --- text for another program -----------------------------------------------------
 my $WORDS = qr/(?<![\w.\$-])(?:rm|mv|cp|ln|tee|unlink|shred|truncate)(?![\w-])/;
 my $REMOTE = qr/(?<![\w.\$-])(?:rm|unlink|shred|truncate)(?![\w-])|\s-delete\b/;
-my $CODE = qr/rmtree|os\.remove|os\.unlink|\.unlink\(|rmSync|unlinkSync|fs\.rm\(|fs\.unlink\(|rmdirSync/;
+my $CODE = qr/rmtree|os\.remove|os\.unlink|\.unlink\(|rmSync|unlinkSync|\.rm\(|fs\.unlink\(|rmdirSync/;
 my $PWSH = qr/(?:^|[;|&({\n=])\s*(?:remove-item|ri|rm|rmdir|rd|del|erase|clear-content|clc|move-item|mi|move|mv|copy-item|cpi|copy|cp|set-content|sc|out-file|tee-object|tee)(?![\w-])|(?:\.|::)delete\s*\(|(?:^|[;|&({\n=])\s*(?:new-item|ni)\b[^;|\n]*\s-f(?:o(?:r(?:ce?)?)?)?(?![\w])/i;
 my $CMD = qr/(?<![\w.\$-])(?:del|erase|move|copy|(?:rd|rmdir)\b[^&|]*\/s)(?![\w-])/i;
 sub looks { # covered forms in a shell text, in mode "text" or "remote"
   my ($text, $m) = @_;
-  my @keep = @bad; my ($c) = do { local ($mode, $raw) = ($m, $raw); my $l = eval { Reader->new($text)->run }; $l ? do { judge($l); scalar(@bad) > @keep } : 0 };
+  my @keep = @bad; my ($c) = do { local ($mode, $raw) = ($m, $raw); my $l = eval { Reader->new($text)->run }; $l ? do { judge($l); scalar(@bad) > @keep } : $text =~ /\bgit\b.*\b(clean|reset|checkout|restore|switch|stash|worktree|rm)\b|\s-delete\b/s };
   @bad = @keep; $c;
 }
 sub text { # text <form> <language> <text>
@@ -651,7 +670,15 @@ sub text { # text <form> <language> <text>
 sub pwsh_hit {
   my $t = shift; my $in = $t =~ /(?<![\w-])(cmd|powershell|pwsh|wsl|bash|sh|python3?|node)(\.exe)?\s/i;
   return 1 if $in && ($t =~ $CMD || $t =~ $CODE || $t =~ $WORDS || $t =~ /remove-item/i);
-  $t =~ s/#[^\n]*//g; my $q = $t; $q =~ s/'[^']*'|"(?:[^"`]|`.)*"/'q'/gs;
+  # Strings, escapes and comments go in one pass, so none of them can hide code behind another.
+  my $q = '';
+  while ($t =~ /\G(?:(\@'[ \t]*\n.*?\n'\@|'(?:[^']|'')*')|(\@"[ \t]*\n.*?\n"\@|"(?:[^"`]|`.|"")*")|`(.)|<#.*?#>|(?<![^\s;(){}|&])#[^\n]*|([^'"`#<\@]+|.))/gs) {
+    if (defined $1) { $q .= "'q'"; return 1 if $in && looks(substr($1, 1, -1), 'text') }
+    elsif (defined $2) { my $s = substr $2, 1, -1; $q .= $s =~ /\$\(/ ? "'q' $s 'q'" : "'q'"; return 1 if $in && looks($s, 'text') }
+    elsif (defined $3) { $q .= $3 =~ /\w/ ? $3 : $3 eq "\n" ? ' ' : 'q' }
+    elsif (defined $4) { $q .= $4 }
+    else { $q .= ' ' }
+  }
   return 1 if $q =~ $PWSH;
   (my $r = $q) =~ s/(?:\d|\*)?>>?\s*(?:\$null|&\d)//gi; $r =~ s/>>//g; $r =~ s/[-=]>//g; return 1 if $r =~ />/;
   for (split /[;|&\n{}()]+/, $q) { s{\\}{/}g; return 1 if /\S/ && /\b(git|robocopy|rsync|unlink|shred|truncate|find|xargs|docker|ssh|adb)\b/ && looks($_, 'text') }
@@ -681,6 +708,15 @@ sub after_flags { # after_flags <letters that take a value> <words>
   while (@w && $w[0]{v} =~ /^-./) { my $v = shift(@w)->{v}; last if $v eq '--'; shift @w if $v =~ /^-[$takes]$/ }
   return @w;
 }
+sub shell_args { # what follows the flags of a shell; before it: is there a -c, is there a -s
+  my @w = @_; my ($c, $s) = (0, 0);
+  while (@w && ($w[0]{dyn} || $w[0]{v} =~ /^[-+]./)) {
+    my $x = shift @w; next if $x->{dyn}; my $v = $x->{v}; last if $v eq '--';
+    if ($v =~ /^--/) { shift @w if $v =~ /^--(rcfile|init-file)$/; next }
+    $c = 1 if $v =~ /^-\w*c/; $s = 1 if $v =~ /^-\w*s/; shift @w for 1 .. ($v =~ tr/oO//);
+  }
+  return ($c, $s, @w);
+}
 sub covered_words { my @w = @_; my @keep = @bad; { local ($mode, $raw) = ('text', $raw); run_words({ words => \@w, redirs => [], docs => [] }, @w) } my $hit = @bad > @keep; @bad = @keep; $hit }
 sub run_words { # the program and its arguments; $c carries heredocs and the pipe
   my ($c, @w) = @_; @w = unwrap(@w); return unless @w;
@@ -707,19 +743,21 @@ sub run_words { # the program and its arguments; $c carries heredocs and the pip
   return do { bad('rsync --delete', 'it deletes files at the target') if grep { $_->{v} =~ /^--del/ } @a } if $n eq 'rsync';
   return do { bad('robocopy', 'this flag deletes files') if grep { $_->{v} =~ m{^/+(mir|purge|move|mov)$}i } @a } if $n eq 'robocopy';
   return do_git(@a) if $n eq 'git';
-  my ($script) = $SHELL{$n} ? after_flags('oO', @a) : $w[0]{v} =~ m{(scratch|delete-guard)\.sh$} ? ($w[0]) : ();
-  if ($script && !$script->{dyn} && $script->{v} =~ m{(^|[/\\])(scratch|delete-guard)\.sh$} && !grep { $_->{v} =~ /^-\w*c$/ } @a[0 .. 0]) {
+  my ($has_c, $has_s, @s) = $SHELL{$n} ? shell_args(@a) : (0, 0);
+  my ($script) = $SHELL{$n} ? @s : $w[0]{v} =~ m{(scratch|delete-guard)\.sh$} ? ($w[0]) : ();
+  if ($script && !$script->{dyn} && $script->{v} =~ m{(^|[/\\])(scratch|delete-guard)\.sh$} && !$has_c) {
     return if $2 eq 'delete-guard'; my $i = 0; $i++ while $i < @w && $w[$i] != $script;
     my @r = @w[$i + 1 .. $#w]; return unless @r && $r[0]{v} eq 'run';
     shift @r while @r && $r[0]{v} ne '--'; shift @r; local $first = 0; return run_words($c, @r);
   }
   if ($SHELL{$n}) {
-    for my $i (0 .. $#a) { return text("$n -c", 'shell', $a[$i + 1]{v}) if $a[$i]{v} =~ /^-[a-zA-Z]*c$/ && $a[$i + 1]; last if $a[$i]{v} !~ /^[-+]/ }
-    my @s = after_flags('oO', @a); return text($n, 'shell', $stdin->()) if !@s || $s[0]{v} =~ /^-?$/ || $a[0]{v} =~ /^-\w*s/;
+    return @s ? text("$n -c", 'shell', $s[0]{v}) : undef if $has_c;
+    return text($n, 'shell', $stdin->()) if $has_s || !@s || $s[0]{v} =~ m{^-?$|^/dev/(stdin|fd/0)$};
     return;
   }
   return text('eval', 'shell', rest(@a)) if $n eq 'eval';
   if ($n eq 'trap') { return @a ? text('trap', 'shell', $a[0]{v}) : undef }
+  if ($n eq 'cmd') { shift @a while @a && $a[0]{v} =~ m{^//?[a-z](:\w+)?$}i }
   return text('cmd', 'cmd', rest(@a) . "\n" . $stdin->()) if $n eq 'cmd';
   return text($n, 'pwsh', join(' ', map { my $v = $_->{v}; $v =~ /^-(c|command)$/i ? "\n" : $v } @a) . "\n" . $stdin->()) if $n =~ /^(powershell|pwsh)$/;
   return text('wsl', 'shell', rest(@a) . "\n" . $stdin->()) if $n eq 'wsl';
@@ -729,8 +767,8 @@ sub run_words { # the program and its arguments; $c carries heredocs and the pip
   }
   if ($n eq 'ssh') { my @r = after_flags('BbcDEeFIiJLlmOopQRSWw', @a); shift @r; return text('ssh', 'remote', rest(@r) . "\n" . $stdin->()) }
   if ($n eq 'adb') { my ($i) = grep { $a[$_]{v} eq 'shell' } 0 .. $#a; return defined $i ? text('adb shell', 'remote', rest(@a[$i + 1 .. $#a])) : undef }
-  if ($n =~ /^(docker|podman)$/) {
-    my ($i) = grep { $a[$_]{v} =~ /^(exec|run)$/ } 0 .. ($#a > 3 ? 3 : $#a); return unless defined $i;
+  if ($n =~ /^((docker|podman)(-compose)?|kubectl)$/) {
+    my ($i) = grep { $a[$_]{v} =~ /^(exec|run)$/ } 0 .. $#a; return unless defined $i;
     my @r = @a[$i + 1 .. $#a]; my $t = $stdin->();
     for my $j (0 .. $#r) { return bad("$n $a[$i]{v}", 'it can delete or overwrite in a container', 'The owner runs such a delete; give them the exact command.') if $SHELL{name_of($r[$j])} && covered_words(@r[$j .. $#r]) }
     return text("$n $a[$i]{v}", 'remote', rest(@r) . "\n$t");
@@ -875,7 +913,7 @@ sub ask {
   write_list($code, { status => 'open', time => time, items => \@items }); $n = 0;
   print "Delete list $code. Approved items go to the trash and can be restored for 7 days.\n";
   for (@items) { $n++; printf "%3d. %s\n     %s, %s, %d %s, %s. Reason: %s\n", $n, show($_->{path}), $_->{kind}, human($_->{size}), $_->{count}, $_->{count} == 1 ? 'file' : 'files', in_git($_->{path}, $_), $_->{reason} }
-  print "Show the owner this whole list. To approve all of it, the owner types this line alone:\n  xóa $code\nor in English:\n  delete $code\nThen run: bash $self_dir/delete-guard.sh move $code\n";
+  print "Show the owner this whole list. To approve all of it, the owner types this, alone on a line: xóa $code (or in English: delete $code)\nThen run: bash $self_dir/delete-guard.sh move $code\n";
 }
 sub move_list {
   my $code = shift // ''; die "usage: delete-guard.sh move <code>\n" unless $code =~ /^[a-z0-9]+$/; load_roots();
@@ -899,6 +937,7 @@ sub move_list {
     my ($id) = $dir =~ m{([^/]+)$}; my $n = 0; my @moved;
     $_->{to} = sprintf('%d-%s', ++$n, $_->{path} =~ m{([^/]+)$}) for @it;
     if (open(my $h, '>', "$dir/lodestar-delete-list.txt")) { print $h "Approved with the code $code. Name here, original path, reason:\n", map { "$_->{to}\t" . show($_->{path}) . "\t$_->{reason}\n" } @it; close $h }
+    else { push @fail, map { show($_->{path}) . ': the list of original paths could not be written; it stays where it was' } @it; next }
     for (@it) {
       if (!there("$dir/$_->{to}") && rename $_->{path}, "$dir/$_->{to}") { push @moved, $_ }
       else { push @fail, show($_->{path}) . ": could not be moved ($!); it stays where it was" }
@@ -918,8 +957,10 @@ sub plain { # small letters without accents, so every spelling is one
 sub prompt {
   my $in = do { local $/; <STDIN> } // ''; $in =~ s/\r//g; my (undef, undef, $dir, undef, undef, $text) = split /\x1f/, $in, 6; return unless defined $text;
   return if $text =~ /<(cross-session-message|agent-message|teammate-message|task-notification)([\s>]|$)/;
+  my $pasted = $text =~ /Delete list [a-z0-9]{6}\b/i; # what ask printed, so the owner may only be asking about it
   my $proj = posix($ENV{CLAUDE_PROJECT_DIR} || $dir || Cwd::getcwd()); my $fence = '';
   for my $line (split /\n/, $text) {
+    next if $fence eq '' && $line =~ /^(    |\t)/; # a code block
     $line =~ s/^\s+|\s+$//g;
     if ($fence ne '') { my $c = substr $fence, 0, 1; $fence = '' if $line =~ /^\Q$c\E+$/ && length $line >= length $fence; next }
     if ($line =~ /^(`{3,}|~{3,})/) { $fence = $1; next }
@@ -927,7 +968,7 @@ sub prompt {
     my $l = plain($line);
     if ($l =~ /^(bat chot xoa|delete guard on)$/) { turn_on($proj); print "Lodestar: the owner turned the delete guard on in this project.\n" }
     elsif ($l =~ /^(tat chot xoa|delete guard off)$/) { turn_off($proj); print "Lodestar: the owner turned the delete guard off in this project.\n" }
-    elsif ($l =~ /^(?:xoa|delete)\s+([a-z0-9]{6})$/) {
+    elsif (!$pasted && $l =~ /^(?:xoa|delete)\s+([a-z0-9]{6})$/) {
       my $code = $1; my $list = read_list($code);
       if (!$list) { print "Lodestar: $code is an unknown code (no list has it), so nothing was approved.\n" }
       elsif ($list->{status} eq 'used') { print "Lodestar: the list $code was used already, so nothing was approved. Make a new one with ask.\n" }

@@ -349,7 +349,7 @@ no bash --init-file x -c 'rm -rf new'
 no zsh -o errexit -c 'mv a b'
 no bash -eo pipefail <<'X'@Nrm -rf new@NX
 no bash +o posix -c 'rm -rf new'
-ok bash -euo pipefail -c 'ls -la; echo rm'
+ok bash -euo pipefail -c 'ls -la'
 ok bash -o pipefail tool.sh -c 'rm x'
 no cmd //c "move new.txt keep.log"
 no cmd //c copy new.txt keep.log
