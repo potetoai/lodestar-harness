@@ -225,7 +225,8 @@ sub turn_off {
     $w->{brace} = 1 if $w->{m} =~ /\{[^{}]*(,|\.\.)/;
     return $w;
   }
-  sub start { my $o = shift; $o->{cmd} //= { words => [], redirs => [], docs => [], from => $o->{p}, depth => $o->{depth}, pipe => $o->{pipe} } }
+  sub start { my $o = shift; $o->{cmd} //= { words => [], redirs => [], docs => [], from => $o->{p}, depth => $o->{depth}, pipe => $o->{pipe},
+    lead => substr($o->{s}, 0, $o->{p}) =~ /^(?:\s|\\\n|#[^\n]*\n)*+\z/ ? 1 : 0 } } # lead: only blanks and comments stand before it
   sub finish {
     my ($o, $op) = @_; my $c = delete $o->{cmd};
     if ($c) {
@@ -797,12 +798,14 @@ sub judge { # judge <commands of read_shell>
     local $raw = $mode ? $raw : $c->{raw};
     my @w = @{$c->{words}}; my $name = @w ? name_of((unwrap(@w))[0] // { dyn => 1 }) : '';
     if ($name =~ /^(cd|chdir|pushd|popd)$/) {
-      my @a = grep { $_->{v} ne '--' } @w[1 .. $#w]; my $lead = $n++ == 0 && !$led && $c->{depth} == 0 && $name eq 'cd' && $c->{op} eq '&&' && @a == 1 && !@{$c->{redirs}} && !@{$c->{docs}} && $w[0]{v} eq 'cd';
-      my $p; ($p) = path_of($a[0]) if $lead; $base = defined $p && ($replay || -d $p) ? $p : undef;
+      my @a = grep { $_->{v} ne '--' } @w[1 .. $#w]; my $lead = $n++ == 0 && !$led && $c->{lead} && $c->{depth} == 0 && $name eq 'cd' && $c->{op} =~ /^(&&|;|\n)\z/ && @a == 1 && !@{$c->{redirs}} && !@{$c->{docs}} && $w[0]{v} eq 'cd';
+      $lead &&= !$ENV{CDPATH} || $a[0]{v} =~ m{^(\.?/|\.$|~|[A-Za-z]:)}; # CDPATH can send a relative cd elsewhere
+      my $p; ($p) = path_of($a[0]) if $lead; $base = defined $p && ($replay || -d $p && -x _) ? $p : undef; # after ; a cd that fails would leave the rest in the old folder
       $n = 0, $led = 1 if $lead; next;
     }
     $first = $n++ == 0 && $c->{depth} == 0 && !$c->{pipe} && !grep { $_->{sub} } @w;
     run_words($c, @w) if @w;
+    $base = undef if $name eq 'eval'; # it can change the folder
     next if $mode;
     do_write($_->{op} =~ />>/ ? '>>' : '>', $_->{w}, $_->{op} eq '>>') for @{$c->{redirs}};
   }
