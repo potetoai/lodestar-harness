@@ -353,6 +353,11 @@ ok bash -euo pipefail -c 'ls -la'
 ok bash -o pipefail tool.sh -c 'rm x'
 no cmd //c "move new.txt keep.log"
 no cmd //c copy new.txt keep.log
+no cmd //c "if exist new.txt del new.txt"
+no cmd //c "for %i in (*.log) do del %i"
+no cmd //c "cd src && @del a.txt"
+ok cmd //c "npm run copy"
+ok cmd //c "echo move on"
 no cmd //c "git clean -fdx"
 no cmd /d /c "git clean -fdx"
 no function dep { cp new.txt keep.log; }; dep
@@ -393,6 +398,9 @@ no kubectl -n x exec pod rm -rf /data
 ok kubectl exec pod -- ls
 ok docker compose -f a exec db ls
 ok ssh host 'cp a b'
+ok ssh host 'cd app && git pull'
+ok docker exec web git checkout main
+no ssh host 'cd app && git clean -fd'
 ok docker exec web cp a b
 ok docker run --rm img npm test
 ok ssh host ls
@@ -586,6 +594,11 @@ no $a = @'@Nit's #1@N'@@NRemove-Item new
 ok Get-ChildItem # Remove-Item new
 ok Get-ChildItem <# Remove-Item new; del x #>
 ok Write-Host 'it''s; del x'
+ok Write-Host "<td>$($x.Name)</td>"
+ok Write-Host "$($a.Count) > 5"
+ok Write-Host "Found $($x.Count) files; del later"
+no Write-Host "Total: $(Remove-Item new)"
+no Write-Host "a $(Get-Item (Join-Path a b) | Remove-Item) b"
 no remove-item -Recurse -Force new
 no Get-ChildItem *.log | Remove-Item
 no ri new.txt
@@ -803,6 +816,7 @@ part_approve() {
   fresh; prompt "cái này là gì vậy?"$'\n'"$out"; run gd move "$CODE"; t 'DG11 the pasted output of ask does not approve' kept
   fresh; prompt "$(sed -n '/owner types/,$p' <<<"$out")"; run gd move "$CODE"; t 'DG11 its last lines pasted alone do not approve' kept
   fresh; prompt "Delete list $CODE."$'\n'"xóa $CODE"; run gd move "$CODE"; t 'DG11 a message that holds the list does not approve' kept
+  prompt "Delete list $CODE."$'\n'"xóa $CODE"; t 'DG11 it says that the code needs a message of its own' said 'message of its own'
   fresh; prompt "look:"$'\n\n'"    xóa $CODE"; run gd move "$CODE"; t 'DG11 an indented code block does not approve' kept
 }
 

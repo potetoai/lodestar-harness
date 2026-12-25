@@ -528,7 +528,7 @@ sub do_git {
   local $base = $known ? $d : undef;
   my $has = sub { my $re = shift; for (@a) { last if $_->{v} eq '--'; return 1 if !$_->{dyn} && $_->{v} =~ $re } 0 };
   my $gate = sub { # first command, and a repository with a name
-    my $form = shift; return bad($form, 'it can drop work that is not in git'), 0 if $mode;
+    my $form = shift; return 0 if $mode eq 'remote'; return bad($form, 'it can drop work that is not in git'), 0 if $mode;
     return 0 unless only_first($form);
     return 1 if $known && ($dry || $replay || -d $d);
     bad($form, 'the guard cannot tell which repository this is', 'Name it with a literal git -C <path>.'); 0;
@@ -654,6 +654,8 @@ my $REMOTE = qr/(?<![\w.\$-])(?:rm|unlink|shred|truncate)(?![\w-])|\s-delete\b/;
 my $CODE = qr/rmtree|os\.remove|os\.unlink|\.unlink\(|rmSync|unlinkSync|\.rm\(|fs\.unlink\(|rmdirSync/;
 my $PWSH = qr/(?:^|[;|&({\n=])\s*(?:remove-item|ri|rm|rmdir|rd|del|erase|clear-content|clc|move-item|mi|move|mv|copy-item|cpi|copy|cp|set-content|sc|out-file|tee-object|tee)(?![\w-])|(?:\.|::)delete\s*\(|(?:^|[;|&({\n=])\s*(?:new-item|ni)\b[^;|\n]*\s-f(?:o(?:r(?:ce?)?)?)?(?![\w])/i;
 my $CMD = qr/(?<![\w.\$-])(?:del|erase|move|copy|(?:rd|rmdir)\b[^&|]*\/s)(?![\w-])/i;
+# In a text for cmd they count only where a command starts.
+my $CMD_START = qr/(?:^|[&|(\n]|\b(?:do|else)\s|\bif\s[^&|\n]*\s)\s*\@?(?:call\s+)?(?:(?:del|erase|move|copy)(?![\w-])|(?:rd|rmdir)\b[^&|]*\/s(?![\w-]))/i;
 sub looks { # covered forms in a shell text, in mode "text" or "remote"
   my ($text, $m) = @_;
   my @keep = @bad; my ($c) = do { local ($mode, $raw) = ($m, $raw); my $l = eval { Reader->new($text)->run }; $l ? do { judge($l); scalar(@bad) > @keep } : $text =~ /\bgit\b.*\b(clean|reset|checkout|restore|switch|stash|worktree|rm)\b|\s-delete\b/s };
@@ -661,11 +663,18 @@ sub looks { # covered forms in a shell text, in mode "text" or "remote"
 }
 sub text { # text <form> <language> <text>
   my ($form, $lang, $t) = @_;
-  my $hit = $lang eq 'code' ? $t =~ $CODE : $lang eq 'cmd' ? $t =~ $CMD || $t =~ $WORDS || looks($t, 'text')
+  my $hit = $lang eq 'code' ? $t =~ $CODE : $lang eq 'cmd' ? $t =~ $CMD_START || $t =~ $WORDS || looks($t, 'text')
     : $lang eq 'pwsh' ? pwsh_hit($t) || $t =~ $WORDS : $lang eq 'remote' ? $t =~ $REMOTE || looks($t, 'remote') : $t =~ $WORDS || looks($t, 'text');
   return unless $hit;
   return bad($form, 'it deletes on another machine or in a container', 'The owner runs such a delete; give them the exact command.') if $lang eq 'remote';
   bad($form, 'it hands another program text that can delete or overwrite, and the guard does not read that');
+}
+sub inner_code { # the code in each $( ) of a PowerShell string; an open one counts to the end
+  my $s = shift; my @c;
+  while ((my $i = index $s, '$(') >= 0) {
+    $s = substr $s, $i + 1; if ($s =~ /^(\((?:[^()]++|(?1))*\))/) { push @c, substr($1, 1, -1); $s = substr $s, length $1 } else { push @c, substr($s, 1); last }
+  }
+  return @c;
 }
 sub pwsh_hit {
   my $t = shift; my $in = $t =~ /(?<![\w-])(cmd|powershell|pwsh|wsl|bash|sh|python3?|node)(\.exe)?\s/i;
@@ -674,7 +683,7 @@ sub pwsh_hit {
   my $q = '';
   while ($t =~ /\G(?:(\@'[ \t]*\n.*?\n'\@|'(?:[^']|'')*')|(\@"[ \t]*\n.*?\n"\@|"(?:[^"`]|`.|"")*")|`(.)|<#.*?#>|(?<![^\s;(){}|&])#[^\n]*|([^'"`#<\@]+|.))/gs) {
     if (defined $1) { $q .= "'q'"; return 1 if $in && looks(substr($1, 1, -1), 'text') }
-    elsif (defined $2) { my $s = substr $2, 1, -1; $q .= $s =~ /\$\(/ ? "'q' $s 'q'" : "'q'"; return 1 if $in && looks($s, 'text') }
+    elsif (defined $2) { my $s = substr $2, 1, -1; my $sub = join ' ; ', inner_code($s); $q .= "'q'" . ($sub ne '' ? " ( $sub ) 'q'" : ''); return 1 if $in && looks($s, 'text') }
     elsif (defined $3) { $q .= $3 =~ /\w/ ? $3 : $3 eq "\n" ? ' ' : 'q' }
     elsif (defined $4) { $q .= $4 }
     else { $q .= ' ' }
@@ -968,7 +977,8 @@ sub prompt {
     my $l = plain($line);
     if ($l =~ /^(bat chot xoa|delete guard on)$/) { turn_on($proj); print "Lodestar: the owner turned the delete guard on in this project.\n" }
     elsif ($l =~ /^(tat chot xoa|delete guard off)$/) { turn_off($proj); print "Lodestar: the owner turned the delete guard off in this project.\n" }
-    elsif (!$pasted && $l =~ /^(?:xoa|delete)\s+([a-z0-9]{6})$/) {
+    elsif ($pasted && $l =~ /^(?:xoa|delete)\s+[a-z0-9]{6}$/) { print "Lodestar: nothing was approved, because the message also holds the list. The owner types the code in a message of its own.\n" }
+    elsif ($l =~ /^(?:xoa|delete)\s+([a-z0-9]{6})$/) {
       my $code = $1; my $list = read_list($code);
       if (!$list) { print "Lodestar: $code is an unknown code (no list has it), so nothing was approved.\n" }
       elsif ($list->{status} eq 'used') { print "Lodestar: the list $code was used already, so nothing was approved. Make a new one with ask.\n" }
