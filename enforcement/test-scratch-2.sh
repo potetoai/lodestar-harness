@@ -7,7 +7,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 S="$here/agents/claude/global/scratch.sh"
-parts='wait volume env locks slow doubt space'
+parts='wait volume env locks slow doubt space third'
 case "$(uname -s)" in MSYS*|MINGW*|CYGWIN*) win=1 ;; *) win= ;; esac
 for required in jq git; do
   command -v "$required" >/dev/null 2>&1 || { echo "Cannot run required fixture tool: $required" >&2; exit 2; }
@@ -269,6 +269,32 @@ part_space() {
   t "SC6 it leaves a user's own file alone" grep -q mine "$R/reserve"
   echo mine > "$own"; run with_stub head purge
   t 'SC6 also one with the name of the reserve file' grep -q mine "$own"
+}
+
+# --- third review ---------------------------------------------------------------
+part_third() {
+  begin third; mkdir -p "$H/target"; echo keep > "$H/target/keep"
+  if [ -z "$win" ]; then
+    skip 'SC3 done refuses a folder that is a junction to a volume id' 'Windows only'
+    skip 'SC7 purge keeps a junction with a line break in its name' 'Windows only'
+    skip 'SC6 a folder trashed anew during the check gets a new 7 days' 'Windows only'
+    return
+  fi
+  mk swapped; mv "$DIR" "$H/away"; volume_link "$H/target" "$DIR"; before=$(ledger)
+  run sc 'done' "$ID"
+  t 'SC3 done refuses a folder that is a junction to a volume id' eval '[ "$rc" != 0 ] && grep -q keep "$H/target/keep" && [ ! -e "$R/trash/$ID" ] && [ "$before" = "$(ledger)" ]'
+  unlink_dir "$DIR"
+  sec; mkdir -p "$H/target2"; echo keep > "$H/target2/keep"
+  mk lines; mkdir "$DIR/x"; volume_link "$H/target2" "$DIR/volume-link"
+  odd=$'x\ncomplete'; mv "$DIR/volume-link" "$DIR/$odd"; [ -f "$DIR/$odd/keep" ] || broken 'fixture: line break in a name'
+  bin "$ID"; run sc purge
+  t 'SC7 purge keeps a junction with a line break in its name' eval 'grep -q keep "$H/target2/keep" && [ -f "$R/trash/$ID/f.txt" ]'
+  mv "$R/trash/$ID/$odd" "$R/trash/$ID/volume-link" 2>/dev/null; unlink_dir "$R/trash/$ID/volume-link"
+  sec; mk anew; bin "$ID"; t0=$(date +%s)
+  stub find "' . -xdev -type d '*" "( cd '$P' && bash '$S' restore '$ID' && bash '$S' done '$ID' && touch '$H/anew' ) >/dev/null 2>&1"
+  run with_stub find purge
+  [ -e "$H/anew" ] || broken 'fixture: no restore and done during the check'
+  t 'SC6 a folder trashed anew during the check gets a new 7 days' eval '[ -f "$R/trash/$ID/f.txt" ] && has "$ID" ".state == \"trashed\" and .trashed >= $t0"'
 }
 
 # --- run ---------------------------------------------------------------------

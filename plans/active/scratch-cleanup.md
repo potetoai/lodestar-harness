@@ -292,6 +292,7 @@ rewrite it, with run 4's open findings, before phase 2 starts.
 | 2026-12-25 | Phase 1: failing tests for the review findings (`enforcement/test-scratch-2.sh`) | |
 | 2026-12-25 | Phase 1: review findings fixed; Windows runs 0 failed, 0 skipped except the Linux-only case | |
 | 2026-12-25 | Phase 1: second review (d8e2ea4) found 1 BLOCKER, 2 MAJOR, 4 MINOR; failing tests for them, then fixed | |
+| 2026-12-25 | Phase 1: third review (8a35536) found 2 MAJOR, 1 MINOR; tests for them | |
 
 ## Decision log
 
