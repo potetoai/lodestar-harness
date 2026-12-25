@@ -939,6 +939,25 @@ part_fail() {
     bash_call 'git switch fine'; start=$(ms); raw "$H/slow-$tool:$PATH"; took=$(( $(ms) - start ))
     t "DG13 $tool hangs: blocked after about 10 seconds (${took} ms)" eval 'blocked && [ "$took" -lt 16000 ]'
   done
+  # Claude Code gives a hook its input through a socket or a named pipe, which
+  # cannot be opened again by the name /dev/stdin as a file or a pipe can.
+  cat > "$H/socket.pl" <<'E'
+use Socket; my ($file, @cmd) = @ARGV;
+socketpair(my $here, my $there, AF_UNIX, SOCK_STREAM, 0) or die "socketpair: $!";
+defined(my $pid = fork) or die "fork: $!";
+if (!$pid) { close $here; open STDIN, '<&', $there or die "stdin: $!"; close $there; exec @cmd or die "exec: $!" }
+close $there; open my $in, '<', $file or die "$file: $!"; binmode $in; local $/; my $text = <$in> // '';
+while (length $text) { my $n = syswrite $here, $text or last; substr($text, 0, $n) = '' }
+shutdown $here, 1; waitpid $pid, 0; exit($? >> 8);
+E
+  live() { run eval '(cd "$P" && CLAUDE_PROJECT_DIR=$P perl "$H/socket.pl" "$H/in.json" "$self" "$G" hook)'; }
+  bash_call 'rm -rf new'; live; t 'DG13 input through a socket: a delete is blocked' blocked
+  bash_call 'ls -la'; live; t 'DG13 input through a socket: any other command passes' passed
+  : > "$H/in.json"; live
+  t 'DG13 no input at all passes, but not in silence' eval '[ "$rc" = 1 ] && said "delete guard.*input"'
+  jq -nc --arg c "$(native "$P")" '{session_id: "session-main", cwd: $c, hook_event_name: "UserPromptSubmit", prompt: "delete guard off"}' > "$H/in.json"; live
+  bash_call 'rm -rf new'; t 'DG13 input through a socket: the line of the owner counts' passed
+  run gd on; [ "$rc" = 0 ] || broken 'fixture: on again'
   echo '{"tool_name":"Bash","tool_input":{"command":"rm new.txt"' > "$H/in.json"; raw "$PATH"
   t 'DG13 input that is no JSON, with a covered word, is blocked' blocked
   echo '{"tool_name":"Bash","tool_input":{"command":"ls"' > "$H/in.json"; raw "$PATH"
