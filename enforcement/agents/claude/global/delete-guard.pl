@@ -24,7 +24,7 @@ sub real {
   my ($p, $keep_last) = @_;
   my $rest = '';
   $p =~ s{(?<=.)/+$}{};
-  if ($keep_last && $p =~ m{^(.*?)/+([^/]+)$}) { ($p, $rest) = ($1 eq '' ? '/' : $1, "/$2") }
+  if ($keep_last && !($win && $p =~ m{^/[A-Za-z]$}) && $p =~ m{^(.*?)/+([^/]+)$}) { ($p, $rest) = ($1 eq '' ? '/' : $1, "/$2") }
   while (!-d $p && !-e $p) {
     last unless $p =~ m{^(.*?)/+([^/]+)$};
     ($p, $rest) = ($1 eq '' ? '/' : $1, "/$2$rest");
@@ -258,6 +258,7 @@ sub turn_off {
       if ($o->at(2) =~ /^(&&|\|\||\|&)$/) { $o->finish($o->at(2)); $o->{p} += 2; next }
       if ($c eq ';' || $c eq '|' || $c eq '&' && $o->at(2) ne '&>') { $o->finish($c); $o->{p}++; next }
       if ($c eq '(') {
+        if ($words->() == 1 && $o->{cmd}{words}[0]{m} eq 'for' && $o->at(2) eq '((') { my $t = $o->balanced('(', ')'); $o->scan($t) if $t =~ /\$\(|`/; next }
         if ($words->()) { substr($o->{s}, $o->{p}) =~ /^\(\s*\)/ or die "unexpected (\n"; $o->{p} += length $&; $o->{cmd} = undef; $o->{func} = 1; next }
         if ($o->at(2) eq '((' && substr($o->{s}, $o->{p}) =~ /^\(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)/) { $o->{p} += length $&; $o->scan($&) if $& =~ /\$\(|`/; next }
         $o->{p}++; my $keep = $o->{pipe}; $o->inner(')'); $o->{pipe} = $keep; next;
@@ -266,7 +267,7 @@ sub turn_off {
         my ($fd, $op) = ($1, $2); $o->start; my $cmd = $o->{cmd}; $o->{p} += length "$fd$op";
         substr($o->{s}, $o->{p}) =~ /^(?:[ \t]|\\\n)*/; $o->{p} += length $&;
         my $w = $o->word; $o->{cmd} = $cmd;
-        if ($op eq '<<' || $op eq '<<-') { my $d = { end => $w->{v}, quoted => $w->{q} || $w->{m} =~ /\x01/, dash => $op eq '<<-', body => '' }; push @{$o->{docs}}, $d; push @{$cmd->{docs}}, $d }
+        if ($op eq '<<' || $op eq '<<-') { my $d = { end => $w->{v}, quoted => ($w->{q} || $w->{m} =~ /\x01/) ? 1 : 0, dash => $op eq '<<-', body => '' }; push @{$o->{docs}}, $d; push @{$cmd->{docs}}, $d }
         elsif ($op eq '<<<') { push @{$cmd->{docs}}, { body => $w->{v} } }
         elsif ($op =~ /^>/) { push @{$cmd->{redirs}}, { op => $op, w => $w } unless $op eq '>&' && $w->{v} =~ /^(\d+-?|-)$/ }
         next;
@@ -276,6 +277,7 @@ sub turn_off {
       if (!@{$cmd->{words}} && !$w->{q}) { # reserved words
         my $v = $w->{m};
         if ($v =~ /^(then|elif|else|do|if|while|until|\{|!)$/) { $o->{depth}++ if $v =~ /^(if|while|until|\{)$/; $cmd->{redirs} && @{$cmd->{redirs}} or $o->{cmd} = undef; $o->{func} = 0; next }
+        if ($v eq 'time') { substr($o->{s}, $o->{p}) =~ /^(?:[ \t]+-p(?=\s))?/; $o->{p} += length $&; @{$cmd->{redirs}} or $o->{cmd} = undef; next }
         if ($v =~ /^(fi|done|\})$/) { $o->{depth}--; $o->{cmd} = undef; next }
         if ($v eq 'esac' && $close eq 'esac') { $o->{cmd} = undef; $o->{esac} = 1; return }
         if ($v eq '[[') { substr($o->{s}, $o->{p}) =~ /^.*?\s\]\]/s or die "open [[\n"; my $t = $&; $o->{p} += length $t; $o->scan($t) if $t =~ /\$\(|`/ }

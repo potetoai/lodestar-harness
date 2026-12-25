@@ -264,8 +264,8 @@ Measured on this machine, two weeks of 16,809 agent Bash commands: `rm` 531
 `xargs rm` 3.
 
 Files: `enforcement/agents/claude/global/delete-guard.sh` (the hook, the owner's
-typed lines, and `ask` and `move`), a read-only `check` in `scratch.sh`, state
-in `~/.lodestar/delete-guard/`.
+typed lines, and `ask` and `move`) and `delete-guard.pl` beside it (reads the commands),
+a read-only `check` in `scratch.sh`, state in `~/.lodestar/delete-guard/`.
 
 ### Phase 2a review
 
@@ -485,6 +485,7 @@ the list as the agent shows it.
 | 2026-12-25 | Phase 1 merged | #282 |
 | 2026-12-25 | Phase 2: section 4 rewritten as criteria DG1 to DG15; critic runs 1 to 3 found 7 BLOCKER and 15 MAJOR, all fixed | |
 | 2026-12-25 | Phase 2a: failing tests for DG1 to DG15 written (`enforcement/test-delete-guard.sh`) | |
+| 2026-12-25 | Phase 2a: guard built, all test parts green on Windows; replay (DG15) over 14 days: 1506 of 16,599 Bash commands blocked (9%) | |
 
 ## Decision log
 
@@ -500,3 +501,5 @@ the list as the agent shows it.
 | 2026-12-25 | Whole-design review, proposed to the owner: (a) scratch and trash per drive, since moves are rename only; (b) test tools get their temp folder inside scratch (`TMPDIR`), else pytest keeps filling Temp; (c) overwriting, `mv` onto a file, `git reset --hard`, `git checkout .` and `git restore` lose untracked or uncommitted work too: guard them; (d) scratch of a dead session goes to the report, `purge` also runs at session start; (e) approval lists carry a one-time code, approve in batches, work goes on meanwhile; (f) an off switch for the owner and a pilot in one project; (g) three PRs: scratch and trash, then guard with approvals and lists, then lint and report |
 | 2026-12-25 | Owner: "duyệt scratch-cleanup, làm 3 đợt": the 7 review points and three phases. The agent fixes critic findings that make a rule stricter, and asks only when a fix loosens one or a file loss cannot be closed |
 | 2026-12-25 | Phase 2 in two PRs: 2a guard and approvals, 2b the exception list. The guard reads one delete form only; approved items are moved to the trash, not deleted |
+| 2026-12-25 | Test fixtures corrected while building 2a: the DG1 state check uses `rm -rf src` (a missing file may be deleted by DG2), the age test finds the list by file name, the DG13 fake tools really stand on `PATH`, the long command is written to a file; and the 2 fixture fixes of bfd6f91 |
+| 2026-12-25 | Proposed to the owner with the 2a PR: also take `cd <literal path>` followed by `;` or a new line as the base folder when that folder exists. It would lower the blocked share from 9% to about 6%. It loosens "Words", so it is not built |

@@ -128,7 +128,7 @@ prompt() { # prompt <text>: the owner's message as the UserPromptSubmit hook get
   run eval '(cd "${CWD:-$P}" && CLAUDE_PROJECT_DIR=${PROJECT-$P} bash "$G" hook < "$H/in.json")'
 }
 state_is() { # state_is <on|off> <label>
-  bash_call 'rm new.txt'
+  bash_call 'rm -rf src' # blocked also where src is not there
   if [ "$1" = on ]; then t "$2" blocked; else t "$2" passed; fi
 }
 part_scope() {
@@ -641,6 +641,12 @@ no bash @C run @I -- rm -rf src
 no bash @C run @I -- rm -f not-there.txt
 no bash @C run @I -- bash -c 'rm new.txt'
 no bash @C run @I --session s -- rm new.txt
+ok time (rm -f @S/f.txt)
+ok for ((i=0; i<(2+1); i++)); do rm -f @S/f.txt; done
+no time (rm -rf new)
+no time -p { rm -rf new; }
+no for ((i=0; i<3; i++)); do rm -rf new; done
+no for ((i=$(rm -rf new); i<3; i++)); do ls; done
 no watch rm new.txt
 no busybox rm new.txt
 no echo "open; rm new.txt
@@ -729,7 +735,7 @@ part_approve() {
   aged=0
   while IFS= read -r file; do
     perl -pi -e "s/\\b(1[0-9]{9})\\b/(\$1 > $now - 600 && \$1 <= $now + 5) ? \$1 - 8 * 86400 : \$1/ge" "$file" && aged=1
-  done < <(grep -rl "$CODE" "$STATE" 2>/dev/null)
+  done < <({ grep -rl "$CODE" "$STATE"; find "$STATE" -type f -name "*$CODE*"; } 2>/dev/null | sort -u)
   [ "$aged" = 1 ] || broken 'no file in the state folder names the code'
   run gd move "$CODE"; t 'DG11 a code older than 7 days does not work' kept
   prompt "xóa $CODE"; t 'DG11 approving an old code says so' said 'old|7 days|expired'
@@ -787,7 +793,7 @@ ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'; }
 part_fail() {
   begin fail; OWNID=$ID; local tool name self
   self=$(command -v bash)
-  raw() { run eval '(cd "$P" && CLAUDE_PROJECT_DIR=$P PATH="$1" "$self" "$G" hook < "$H/in.json")'; }
+  raw() { local with=$1; run eval '(cd "$P" && CLAUDE_PROJECT_DIR=$P PATH="$with" "$self" "$G" hook < "$H/in.json")'; }
   mkdir -p "$H/none" "$H/log"
   for name in jq git perl awk sed grep cat tr date cygpath uname dirname basename head stat; do
     printf '#!%s\necho %s >> "%s/started"\nexit 1\n' "$self" "$name" "$H" > "$H/log/$name"; chmod +x "$H/log/$name"
@@ -811,7 +817,10 @@ part_fail() {
   t 'DG13 input that is no JSON, with a covered word, is blocked' blocked
   echo '{"tool_name":"Bash","tool_input":{"command":"ls"' > "$H/in.json"; raw "$PATH"
   t 'DG13 input that is no JSON, without one, passes' passed
-  big=$(perl -e 'print "echo a b c d e f\n" x 4000'); start=$(ms); bash_call "$big"$'\n'"rm new.txt"; took=$(( $(ms) - start ))
+  # Written by perl: as an argument it is longer than Windows allows.
+  perl -e 'print "{\"session_id\":\"session-main\",\"cwd\":\"$ARGV[0]\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"", "echo a b c d e f\\n" x 4000, "rm -rf new\"}}"' "$(cygpath -m "$P" 2>/dev/null || echo "$P")" > "$H/in.json"
+  jq -e . "$H/in.json" >/dev/null 2>&1 || broken 'fixture: long input'
+  start=$(ms); raw "$PATH"; took=$(( $(ms) - start ))
   t "DG13 a long command is read to its end (${took} ms)" eval 'blocked && [ "$took" -lt 12000 ]'
 }
 
