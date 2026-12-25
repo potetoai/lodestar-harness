@@ -493,6 +493,7 @@ the list as the agent shows it; forms no criterion names, such as
 | 2026-12-25 | Phase 2a: second review (b4648c9) approved, 3 MINOR false blocks fixed with tests; third (8dcd580) found 1 MAJOR in those fixes, fixed with tests | #283 |
 | 2026-12-25 | Phase 2a merged, pilot started in this repository | #283 |
 | 2026-12-25 | Phase 2a: a leading `cd` also counts before `;` or a line break; replay 1057 of 16,788 blocked (6%); review of 4bdd304 found 1 MAJOR, 3 MINOR, fixed with tests | #284 |
+| 2026-12-26 | Phase 2a fix: the guard never saw its input in a real session (`/dev/stdin` cannot be opened on a socket), so it blocked nothing since the pilot began; fixed with tests | |
 
 ## Decision log
 
@@ -513,3 +514,4 @@ the list as the agent shows it; forms no criterion names, such as
 | 2026-12-25 | The owner approved both: "saved in git" is on (a setting on the machine), and a literal leading `cd` before `;` or a line break names the base folder when that folder exists |
 | 2026-12-25 | Review fix M6 follows DG1 over DG13: when git fails, the guard reads `.git` itself, and a project that is surely not on the list passes; one on the list or unclear is still blocked |
 | 2026-12-25 | Review fix M5: a message that holds the output of `ask`, or a line indented by four spaces, does not approve; the owner types the code in a message of its own |
+| 2026-12-26 | When no input arrives at all, the guard passes the call with a visible error instead of blocking: it cannot see which project or command it is, and a block would stop every call in every project, also the owner's line that turns it off |

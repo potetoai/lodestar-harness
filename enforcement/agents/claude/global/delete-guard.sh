@@ -15,7 +15,10 @@ inbox=${LODESTAR_INBOX:-${HOME:-}/.lodestar}
 if [ "${1:-}" != hook ]; then exec perl "$here/delete-guard.pl" "$@"; fi
 [ "${LODESTAR_SKIP_HOOKS:-}" != 1 ] || exit 0
 
-in=$(</dev/stdin)
+# Claude Code gives the input through a socket or a named pipe: opening
+# /dev/stdin fails there, so read the open input itself. read starts no program.
+in=
+IFS= read -r -d '' in || :
 # decode: fields split by \037; the text comes last, because it may hold anything.
 decode() {
   # shellcheck disable=SC2016 -- jq variables
@@ -27,6 +30,9 @@ case $in in *'"hook_event_name":"UserPromptSubmit"'*|*'"hook_event_name": "UserP
   exit 0 ;;
 esac
 [ -s "$inbox/delete-guard/on.txt" ] || exit 0 # off everywhere
+# Nothing to judge. Blocking here would stop every call in every project, so
+# it passes, with an error that Claude Code shows.
+if [ -z "$in" ]; then echo "Lodestar delete guard: no input came from the runtime, so this call was NOT checked." >&2; exit 1; fi
 
 shopt -s nocasematch
 text=${in#*\"tool_input\"}
