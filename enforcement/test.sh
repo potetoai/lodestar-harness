@@ -2788,4 +2788,5 @@ t "runner script: a token that may write variables passes" bash -c '[ $1 = 0 ] &
 t "merge-pr: a billing stop points to running CI on this machine" grep -qF "Optional: run CI on this machine" "$here/agents/claude/hooks/merge-pr.sh"
 bash "$here/test-parity.sh" || failed=1
 bash "$here/test-scratch.sh" || failed=1
+bash "$here/test-scratch-2.sh" || failed=1
 [ $failed = 0 ] && echo "All tests passed." || { echo "Some tests failed."; exit 1; }
