@@ -284,6 +284,16 @@ in `~/.lodestar/delete-guard/`.
 - MAJOR: nothing measures what gets blocked. Fixed (DG15); DG7 and DG8 narrowed to real targets.
 - MINOR: `ln -f`, `&>`, `2>`, `git stash push -u`. Fixed (DG5, DG9).
 
+- Run 2 (full, 2026-12-25): did not read most of `scratch.sh`, `rules/`, the tests; PowerShell, Linux and macOS not run.
+- BLOCKER: `scratch.sh run <id> -- rm ...` passed whole. Fixed (DG8).
+- BLOCKER: `ln -sf` replaces an uncommitted file. Fixed (DG5).
+- MAJOR: redirects later in a call contradicted Words. Fixed (DG5).
+- MAJOR: `git checkout` of a path judged the whole tree. Fixed (DG4).
+- MAJOR: git overwrites an ignored file another commit tracks. Fixed (DG4).
+- MAJOR: `robocopy /MIR`. Fixed (DG3).
+- MAJOR: which side is in own scratch; `-n` with `-f`. Fixed (DG5).
+- MINOR: `cp` on a remote host blocked. Fixed (DG3).
+
 ### Phase 2a criteria
 
 Words.
@@ -298,8 +308,8 @@ Words.
 - The first command is the first one of the call, after that one `cd`. A check
   of the state on disk (saved in git, not there, nothing replaced, clean
   status) counts only for the first command, because an earlier command can
-  change the state. Later in the call only own scratch and `mv -n` or `cp -n`
-  pass.
+  change the state. Later in the call only targets in own scratch, `mv -n` or
+  `cp -n`, and a redirect to a new file (DG5) pass.
 - Own scratch: strictly inside an active folder that the ledger records for
   this session and for a project that is this one in the sense of DG1, and
   neither holding nor lying in what SC4 protects. A recursive `rm` there also
@@ -329,36 +339,50 @@ Words.
 - DG3. Always blocked in a Bash command: `unlink`, `shred`, `truncate`,
   `find` with `-delete` or an `-exec`, `-execdir`, `-ok` or `-okdir` of a covered
   word, `xargs` or `parallel` with a covered word, `rsync` with a `--delete`
-  flag, `git clean` with a force flag and no dry run, `git worktree remove`
+  flag, `robocopy` with `/MIR`, `/PURGE`, `/MOVE` or `/MOV`, `git clean` with a force flag and no dry run, `git worktree remove`
   with a force flag, `git stash drop` and `clear`, `git rm` with a force flag.
   Also text that another program will run when it holds a covered word (a
   redirect does not count here): the argument of `bash -c`, `sh -c`, `eval`,
-  `cmd /c`, `powershell`, `pwsh`, `wsl`, `ssh`, `docker exec`, `docker run`,
-  `adb shell`, `trap`, of `python -c` or `node -e`, and a heredoc or
-  here-string fed to one of these. For Python and Node the covered words are
+  `cmd /c`, `powershell`, `pwsh`, `wsl`, `trap`, of `python -c` or `node -e`, and
+  a heredoc or here-string fed to one of these. For `ssh`, `docker exec`,
+  `docker run` and `adb shell` only `rm` and the forms of this criterion count,
+  and the message says that the owner runs such a delete. For Python and Node the covered words are
   `rmtree`, `os.remove`, `os.unlink`, `.unlink(`, `rmSync`, `unlinkSync`,
   `fs.rm(`, `fs.unlink(`, `rmdirSync`.
 - DG4. Git commands that drop uncommitted work pass only as the first command
   and in a repository the guard can name: that of the base folder or of a
-  literal `git -C`. `git reset --hard`, `git checkout` or `git switch` with a
-  force flag, `git checkout` of a path with a commit or branch named, and
-  `git restore` with a source, need a `git status` with nothing uncommitted or
-  untracked. Other `git checkout` with `--`, `.` or an argument that names an
-  existing path, and `git restore` unless it is only `--staged`, need no
-  uncommitted change in a tracked file. `git worktree remove` without force
-  needs a literal path to a worktree with no ignored file in it; the block
-  names them. A switch of branch without force passes anywhere.
-- DG5. Overwrites in a Bash command. `mv`, and `ln` with a force flag, pass
-  only with a literal target. `mv` from outside own scratch into a scratch
-  root is always blocked, so scratch is no way around an approval; `cp` into
-  it is fine. `mv` and `cp` pass with `-n`, in own scratch, or as the first
-  command when sources and target are literal and nothing is replaced but a
-  file saved in git. `mv` of a link or junction is blocked on Windows. A
-  redirect to a file (`>`, `>|`, `&>`, `2>`; not `>>`) and `tee` without `-a`
-  onto a literal path that is an existing, non-empty regular file are blocked,
-  except in own scratch, or in the first command for a file saved in git. A
-  redirect to a path that is not literal passes (accepted limit), but one that
-  is relative after a second folder change is blocked.
+  literal `git -C`.
+  - `git reset --hard`, and `git checkout` or `git switch` with a force flag,
+    need a `git status` with nothing uncommitted or untracked.
+  - `git checkout` or `git restore` of paths (`--`, `.`, or an argument that
+    names an existing path; not `git restore --staged` alone) needs every
+    path to be literal and either not there, saved in git, or in a merge
+    conflict and taken with `--ours` or `--theirs`. A folder or `.` needs no
+    uncommitted change in a tracked file, and with a commit or `--source`
+    named nothing uncommitted or untracked.
+  - Every form that names another commit or branch, a plain switch of branch
+    included, is blocked when that commit adds a path that is on disk and not
+    tracked now, ignored files included; git would overwrite an ignored one
+    without a word. The message names the paths. Else a plain switch passes
+    anywhere in the call.
+  - `git worktree remove` without force needs a literal path to a worktree
+    with no ignored file in it; the message names them.
+- DG5. Overwrites in a Bash command.
+  - `mv` and `cp` pass when the target is literal and in own scratch; with `-n`
+    and no force flag; or as the first command when sources and target are
+    literal and nothing is replaced but a file saved in git. `mv` needs a
+    literal target also with `-n`.
+  - `mv` from outside own scratch into a scratch root is always blocked, so
+    scratch is no way around an approval. `mv` of a link or junction is blocked
+    on Windows.
+  - `ln` with a force flag passes only when its target is in own scratch.
+  - A redirect to a file (`>`, `>|`, `&>`, `2>`; not `>>`) and `tee` without `-a`
+    pass when the path is literal and in own scratch, is a device such as
+    `/dev/null`, was not there or empty at the check, or, in the first command,
+    is a file saved in git. In a call that also holds `mv`, `cp` or `ln`
+    outside own scratch, "not there" does not count. A relative path after any
+    folder change but the leading `cd` is blocked. A path with a variable or
+    substitution passes (accepted limit).
 - DG6. In the PowerShell tool there is no allowed form. Blocked, in any letter
   case and with flags abbreviated: `Remove-Item` and its aliases (`ri`, `rm`,
   `rmdir`, `rd`, `del`, `erase`), `Clear-Content`, `clc`, `.Delete(`, `Move-Item`,
@@ -373,8 +397,9 @@ Words.
   argument of `echo`, `printf`, `grep`, `rg`, `git grep`, `git log`, `man`,
   `which`, `type`, or as the subcommand of another program (`npm rm`, `docker
   rm`, `git remote rm`); quoted text, such as a commit message; a heredoc that
-  is not fed to a shell or interpreter; `rmdir` without `/s`; `scratch.sh` and
-  `delete-guard.sh ask` and `move`. `rm` standing alone as a word in a place
+  is not fed to a shell or interpreter; `rmdir` without `/s`; `delete-guard.sh
+  ask` and `move`; and `scratch.sh`, except that what follows `run <id> --` is
+  read as a command of its own, not the first one. `rm` standing alone as a word in a place
   the guard cannot read, and a command with a covered word that it cannot
   split (an open quote), are blocked.
 - DG9. A blocked command says which part was blocked, why, and the way
@@ -446,7 +471,7 @@ the list as the agent shows it.
 | 2026-12-25 | Phase 1: second review (d8e2ea4) found 1 BLOCKER, 2 MAJOR, 4 MINOR; failing tests for them, then fixed | |
 | 2026-12-25 | Phase 1: third review (8a35536) found 2 MAJOR, 1 MINOR; tests for them, then fixed | |
 | 2026-12-25 | Phase 1 merged | #282 |
-| 2026-12-25 | Phase 2: section 4 rewritten as criteria DG1 to DG15; critic run 1: 4 BLOCKER, 7 MAJOR, fixed | |
+| 2026-12-25 | Phase 2: section 4 rewritten as criteria DG1 to DG15; critic runs 1 and 2 found 6 BLOCKER and 12 MAJOR, fixed | |
 
 ## Decision log
 
