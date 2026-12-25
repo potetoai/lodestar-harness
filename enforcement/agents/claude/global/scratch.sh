@@ -34,7 +34,7 @@ roots_file=$inbox/scratch-roots.txt
 week=604800
 now=$(date +%s)
 # Git Bash must not rewrite an argument that looks like a path.
-jq() { MSYS2_ARG_CONV_EXCL='*' command jq "$@"; }
+json() { MSYS2_ARG_CONV_EXCL='*' command jq "$@"; }
 
 # --- paths ---------------------------------------------------------------------
 # resolve <existing folder>: its real path, links followed; C:/ form on Windows.
@@ -57,8 +57,18 @@ plain_child() {
 # Windows lists as plain ones. robocopy /L only lists, and enters no junction;
 # whatever it does not list (also after an error) means keep.
 only_plain() {
-  local log=$ROOT/purge.d/folders bad rc
-  [ -n "$win" ] || return 0
+  local log=$ROOT/purge.d/folders bad rc at mount
+  if [ -z "$win" ]; then
+    # A bind mount can have the same device number, so -xdev would enter it.
+    [ -r /proc/self/stat ] || return 0 # macOS has none
+    at=
+    while read -r _ _ _ _ mount _; do
+      at=$(printf '%b' "${mount//\\/\\0}") || return 1
+      case $at/ in "$1"/*) note "a mount is in it: $at"; return 1 ;; esac
+    done < /proc/self/mountinfo
+    [ -n "$at" ] || { note "cannot read the mounts, so kept: $1"; return 1; }
+    return 0
+  fi
   plain_child "$ROOT/trash" "${1##*/}" || return 1
   rm -f "$log"
   (cd -- "$1" && MSYS2_ARG_CONV_EXCL='*' robocopy . "$(cygpath -w "$log.none")" /L /E /XJ /NFL /NJH /NJS /NC /NS /NP \
@@ -66,10 +76,16 @@ only_plain() {
   [ $? -lt 8 ] && [ -s "$log" ] || return 1
   bad=$(cd -- "$1" && LC_ALL=C awk '
     list == 1 { sub(/\r$/, ""); sub(/^[\t ]+/, ""); gsub(/\\/, "/"); if ($0 == "") next
+      # Git Bash stores these characters in names as U+F000 plus their code.
+      if (/\357\200/) { gsub(/\357\200\242/, "\""); gsub(/\357\200\252/, "*"); gsub(/\357\200\272/, ":")
+        gsub(/\357\200\274/, "<"); gsub(/\357\200\276/, ">"); gsub(/\357\200\277/, "?") }
+      gsub(/\357\201\274/, "|")
       if (top == "") top = $0; else if (index($0, top) == 1) { sub(/\/$/, ""); plain["./" substr($0, length(top) + 1)] = 1 }
       next }
-    $0 != "." && !($0 in plain) { print; exit }
-    END { if (top == "") print "no list" }' list=1 <(iconv -f UTF-16 -t UTF-8 "$log") list=2 <(find . -xdev -type d))
+    { last = $0 }
+    $0 == "." { seen = 1; next }
+    $0 != "complete" && !($0 in plain) && bad == "" { bad = $0 }
+    END { if (bad != "") print bad; else if (top == "" || !seen || last != "complete") print "(no full list of its folders)" }' list=1 <(iconv -f UTF-16 -t UTF-8 "$log") list=2 <(find . -xdev -type d && echo complete))
   rc=$?
   rm -f "$log"
   [ "$rc" = 0 ] && [ -z "$bad" ] && return 0
@@ -264,7 +280,7 @@ swap() { # <file>.new becomes <file>; a virus scanner may hold it for a moment
 change() {
   local f=$ROOT/ledger.jsonl
   # shellcheck disable=SC2016 -- jq variables
-  jq -Rr --arg id "$1" --argjson now "$now" '. as $line | (fromjson? // null) as $r
+  json -Rr --arg id "$1" --argjson now "$now" '. as $line | (fromjson? // null) as $r
     | if ($r | type) == "object" and $r.id == $id then ($r | '"$2"' | tojson) else $line end' < "$f" | tr -d '\r' > "$f.new" ||
     { rm -f "$f.new"; return 1; }
   crash ledger-before-rename
@@ -276,7 +292,7 @@ table() {
   ledger_ok || die "cannot read the ledger $ROOT/ledger.jsonl"
   [ -e "$ROOT/ledger.jsonl" ] || return 0
   # shellcheck disable=SC2016 -- jq variables
-  jq -nRr 'def plain: type == "string" and . != "" and (test("[[:cntrl:]]") | not);
+  json -nRr 'def plain: type == "string" and . != "" and (test("[[:cntrl:]]") | not);
     def time: type == "number" and . > 0 and . < 1e11 and . == floor;
     def id: type == "string" and test("\\A[a-z0-9][a-z0-9-]*\\z");
     [inputs | select(test("[^[:space:]]")) | {l: ., r: (fromjson? // null)}] as $all | $all[] | .l as $l | .r as $r
@@ -401,7 +417,7 @@ cmd_new() {
   ! there "$ROOT/trash/$ID" && mkdir "$DIR" || die "cannot make the folder $DIR"
   # shellcheck disable=SC2016 -- jq variables
   if ! { { [ ! -e "$ROOT/ledger.jsonl" ] || awk 1 "$ROOT/ledger.jsonl"; } &&
-      jq -nc --arg i "$ID" --arg p "$project" --arg s "$session" --argjson c "$now" \
+      json -nc --arg i "$ID" --arg p "$project" --arg s "$session" --argjson c "$now" \
         '{id: $i, project: $p, session: $s, created: $c, trashed: null, state: "active"}'; } | tr -d '\r' > "$ROOT/ledger.jsonl.new" ||
     ! { crash ledger-before-rename; swap "$ROOT/ledger.jsonl"; }; then
     rm -f "$ROOT/ledger.jsonl.new"; rmdir "$DIR"
@@ -481,6 +497,10 @@ erase() {
   find "${DIR:?}" -xdev -type d -delete
   ! there "$DIR"
 }
+ripe() { # the loaded record is marked, or was in the trash for 7 full days
+  case $STATE:$TRASHED in purging:*) return 0 ;; trashed:none|trashed:bad|active:*) return 1 ;; esac
+  [ "$TRASHED" -le "$now" ] && [ $((now - TRASHED)) -ge "$week" ]
+}
 # purge_root: marks what is due under the root lock, then deletes without it, so
 # other commands go on. Only purge touches a marked folder, and one purge at a
 # time has its own lock. Returns 1 when something was kept that needs a look.
@@ -511,13 +531,19 @@ purge_root() {
     if there "$ROOT/active/$ID" || ! child trash "$ID"; then
       note "kept, not a real folder only in $ROOT/trash: $ID"; rc=1; continue
     fi
-    if [ "$STATE" != purging ]; then
-      change "$ID" '.state = "purging"' || { note "kept, cannot write the ledger of $ROOT: $ID"; rc=1; continue; }
-    fi
     due+=("$ID")
   done <<<"$all"
   drop
   for id in ${due[@]+"${due[@]}"}; do
+    # Checked before the mark, so a folder that is refused can be restored.
+    if ! { child trash "$id" && only_plain "$DIR"; }; then note "kept, it may lead to other places: $ROOT/trash/$id"; rc=1; continue; fi
+    take "$ROOT/lock.d/owner"
+    # It may have been restored, and trashed again, since the first look.
+    if ! load "$id" || there "$ROOT/active/$id" || ! ripe; then drop; continue; fi
+    if [ "$STATE" != purging ] && ! change "$id" '.state = "purging"'; then
+      note "kept, cannot write the ledger of $ROOT: $id"; rc=1; drop; continue
+    fi
+    drop
     crash purge-after-mark
     if ! erase "$id"; then note "purge could not delete all of $ROOT/trash/$id; the next purge goes on"; rc=1; continue; fi
     take "$ROOT/lock.d/owner"
@@ -530,10 +556,12 @@ purge_root() {
 }
 # A purge needs a little space for its locks and the ledger. The reserve file
 # gives it on a full disk.
-reserve() { [ -e "$ROOT/reserve" ] || head -c 262144 /dev/zero > "$ROOT/reserve" || rm -f "$ROOT/reserve"; } 2>/dev/null
+reserve() { there "$ROOT/.lodestar-scratch-reserve" || head -c 262144 /dev/zero > "$ROOT/.lodestar-scratch-reserve" || rm -f "$ROOT/.lodestar-scratch-reserve"; } 2>/dev/null
 make_space() {
-  { head -c 65536 /dev/zero > "$ROOT/space.$$"; } 2>/dev/null || rm -f "$ROOT/reserve"
-  rm -f "$ROOT/space.$$"
+  local f=$ROOT/.lodestar-scratch-reserve probe=$ROOT/.lodestar-scratch-space.$$
+  if ! { head -c 65536 /dev/zero > "$probe"; } 2>/dev/null &&
+    [ -f "$f" ] && [ ! -L "$f" ] && [ "$(wc -c < "$f")" -eq 262144 ]; then rm -f "$f"; fi # only ours has that size
+  rm -f "$probe"
 }
 cmd_purge() {
   local r rc=0

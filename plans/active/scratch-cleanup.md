@@ -196,7 +196,19 @@ Answers (tests in `enforcement/test-scratch-2.sh`):
 - 8: accepted. The locked test for SC2 uses a read-only folder as its purge
   failure on Linux and macOS. Such a folder is kept and reported, never lost.
 
-The findings as reported:
+Second review (d8e2ea4), all fixed with tests unless noted:
+
+- BLOCKER: a folder list by `find` that failed counted as "all plain". Now only
+  a complete list counts; every failure means keep.
+- MAJOR: on Linux a bind mount from the same disk was entered. A folder with a
+  mount in it is now kept.
+- MAJOR: a refused folder was marked first and could not be restored. The check
+  now comes before the mark.
+- MINOR: a colon in a name, a user's own `reserve` file, tests for finding 9:
+  fixed. The caller's own shell function `jq`: renamed ours; an exported
+  function with the name of another one of ours is not passed on (accepted).
+
+The findings of the first review as reported:
 
 Lines are in `scratch.sh`. "Rep." means the reviewer reproduced it.
 
@@ -279,7 +291,7 @@ rewrite it, with run 4's open findings, before phase 2 starts.
 | 2026-12-25 | Phase 1: `scratch.sh`, session-start sweep and bootstrap rule built; Windows run 0 failed, 0 skipped | |
 | 2026-12-25 | Phase 1: failing tests for the review findings (`enforcement/test-scratch-2.sh`) | |
 | 2026-12-25 | Phase 1: review findings fixed; Windows runs 0 failed, 0 skipped except the Linux-only case | |
-| 2026-12-25 | Phase 1: second review (d8e2ea4) found 1 BLOCKER, 2 MAJOR, 4 MINOR; failing tests for them | |
+| 2026-12-25 | Phase 1: second review (d8e2ea4) found 1 BLOCKER, 2 MAJOR, 4 MINOR; failing tests for them, then fixed | |
 
 ## Decision log
 
