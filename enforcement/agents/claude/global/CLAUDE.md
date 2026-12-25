@@ -50,6 +50,15 @@ critic, ...), skip steps 1-3 and 5: the dispatcher already routed the task.
 Do only the task in your prompt, and read only the files it names or a
 finding needs.
 
+## Test and temporary files
+
+Put them in a scratch folder, not in the project or the system temp folder:
+`bash {{LODESTAR_HOME}}/enforcement/agents/claude/global/scratch.sh new <name>`
+prints its path; the last part is the id. Start test commands with
+`scratch.sh run <id> -- <command>` (same path), so their temp files land there
+too. When the task ends, call `scratch.sh done <id>`: the folder goes to a
+trash for 7 days. This holds for subagents too.
+
 ## For questions
 
 Answer questions directly: a question gets an answer, not a change. Any change
