@@ -184,6 +184,25 @@ days in the trash (SC4); trashed files use space until then.
 - MINOR: SC8 `active` or `trash` as a link. Fixed.
 - MINOR: SC13 an empty settings file reported success. Fixed.
 
+## Phase 1 review (f284bd4): changes required, all open
+
+Lines are in `scratch.sh`. "Rep." means the reviewer reproduced it.
+
+1. BLOCKER, rep.: `purge` deletes originals through a junction whose target is a volume GUID (`mklink /J j \\?\Volume{guid}\...`): `[ -L ]` is false, the device is the same, `find -xdev` walks in (`erase`, also `child` and `use_root`). Fix: before each erase on Windows list reparse points natively (`cmd /c dir /AL /S /B` shows it); keep and report the folder if any entry is not `-L` or the listing fails. Same check for root, `active`, `trash`.
+2. MAJOR, rep.: `run` sets `TMPDIR=C:/...`; `PATH="$tmp/bin:$PATH"` then splits at the colon, test stubs vanish and the real `gh` runs. Fix: pass the `/c/...` form (MSYS converts it for native programs).
+3. MAJOR, rep.: a long purge or `done` holds the root lock; others fail "busy" after 30 s (8,000 files took 11 s). Fix: mark `purging` under the root lock, delete under a separate purge lock; a second purge exits at once; `done` does not wait for the delete.
+4. MAJOR, rep.: a live lock or run in another Linux PID namespace counts as dead. Fix: record `readlink /proc/self/ns/pid`; if it differs, return 2.
+5. MAJOR: the tests pass with a live lock removed after 30 s, with `purge` taking no lock, and with an unjudgeable run marker taken as gone. Fix: a test for each, in a new test file (the locked one stays as it is).
+6. MINOR, rep.: `run` leaks script globals and calls script functions (`jq`, `erase`). Fix: prefix globals, `command "$@"`.
+7. MINOR, rep.: a reused Windows pid keeps a dead lock. Fix: compare the Windows process start time, or name the pid and the way out.
+8. MINOR, rep.: read-only folders are never purged on Linux and macOS. Fix: `chmod u+rwx` on real directories only.
+9. MINOR, rep.: a full disk stops `purge` at the lock. Fix: a small reserve file per root, deleted when the write fails.
+10. MINOR, rep.: parallel `done` reports a false "no usable trash time". Fix: read the time after `take`.
+
+Accepted: a killed `run`; no hard links on exFAT (say so in the error). Not
+checked: macOS (watch `find <path> -type d -delete` on the top folder), a
+network drive, a clock set ahead.
+
 ## 4. Phase 2 draft (not approved for build)
 
 Old numbers. The owner's later rules in the decision log win over this text;
