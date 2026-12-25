@@ -167,7 +167,7 @@ part_scope() {
 
 # --- DG2 ---------------------------------------------------------------------
 part_rm() {
-  begin rm; OWNID=$ID
+  begin rm; OWNID=$ID; echo s > "$OWN/new.txt"
   table DG2 <<'E'
 ok rm @S/f.txt
 ok rm -rf "@S/sub dir"
@@ -222,6 +222,16 @@ no false && cd @S; rm -f f.txt
 no ls; cd @S; rm -f f.txt
 no cd src; rm -rf .
 no cd @P; rm new.txt
+ok # why@Ncd @S; rm -f new.txt
+no ((0)) && cd @S; rm -f new.txt
+no ((0)) && cd @S@Nrm -f new.txt
+no ((1)) || cd @S && rm -f new.txt
+no ((1)) | cd @S; rm -f new.txt
+no if ((0)); then ((1)); fi | cd @S; rm -f new.txt
+no case a in a) ;; esac || cd @S; rm -f new.txt
+no cd() { ((1)); }; cd @S; rm -f new.txt
+no cd @S; eval 'cd "$OLDPWD"'; rm -f new.txt
+no cd @S && eval 'cd "$OLDPWD"' && rm -f new.txt
 no cd @S && cd "sub dir" && rm -f g.txt
 no pushd @S && rm -f f.txt
 no cd "$X" && rm -f f.txt
@@ -263,6 +273,10 @@ no 2>/dev/null rm new.txt
 no rm -- new.txt
 no rm new.txt 2>/dev/null
 E
+  export CDPATH=$H
+  bash_call "cd src; rm -f not-there.txt"; t 'DG2 with CDPATH set, a relative cd names no folder' blocked
+  bash_call "cd ./src; rm -f not-there.txt"; t 'DG2 with CDPATH set, a cd with ./ does' passed
+  unset CDPATH
 }
 part_words2() {
   begin words2; OWNID=$ID
