@@ -69,7 +69,6 @@ only_plain() {
     [ -n "$at" ] || { note "cannot read the mounts, so kept: $1"; return 1; }
     return 0
   fi
-  plain_child "$ROOT/trash" "${1##*/}" || return 1
   rm -f "$log"
   (cd -- "$1" && MSYS2_ARG_CONV_EXCL='*' robocopy . "$(cygpath -w "$log.none")" /L /E /XJ /NFL /NJH /NJS /NC /NS /NP \
     /R:0 /W:0 "/UNILOG:$(cygpath -w "$log")") </dev/null >/dev/null 2>&1
@@ -85,7 +84,8 @@ only_plain() {
     { last = $0 }
     $0 == "." { seen = 1; next }
     $0 != "complete" && !($0 in plain) && bad == "" { bad = $0 }
-    END { if (bad != "") print bad; else if (top == "" || !seen || last != "complete") print "(no full list of its folders)" }' list=1 <(iconv -f UTF-16 -t UTF-8 "$log") list=2 <(find . -xdev -type d && echo complete))
+    END { if (bad != "") print bad; else if (top == "" || !seen || last != "complete") print "(no full list of its folders)" }' list=1 <(iconv -f UTF-16 -t UTF-8 "$log") list=2 \
+    <(find . -xdev -type d \( -name $'*\n*' -printf 'a line break in a name\n' -o -print \) && echo complete))
   rc=$?
   rm -f "$log"
   [ "$rc" = 0 ] && [ -z "$bad" ] && return 0
@@ -159,7 +159,8 @@ known() { local r; for r in ${KNOWN[@]+"${KNOWN[@]}"}; do [ "$(key "$r")" != "$(
 child() {
   DIR=${ROOT:?}/${1:?}/${2:?}
   valid_id "$2" && [ ! -L "$ROOT/$1" ] && [ ! -L "$DIR" ] && [ -d "$DIR" ] &&
-    [ "$(key "$(resolve "$DIR")")" = "$(key "$DIR")" ] && [ "$(device "$DIR")" = "$(device "$ROOT")" ]
+    [ "$(key "$(resolve "$DIR")")" = "$(key "$DIR")" ] && [ "$(device "$DIR")" = "$(device "$ROOT")" ] &&
+    plain_child "$ROOT/$1" "$2"
 }
 valid_id() { case $1 in ''|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1 ;; esac; }
 

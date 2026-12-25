@@ -208,6 +208,15 @@ Second review (d8e2ea4), all fixed with tests unless noted:
   fixed. The caller's own shell function `jq`: renamed ours; an exported
   function with the name of another one of ours is not passed on (accepted).
 
+Third review (8a35536), all fixed with tests:
+
+- MAJOR: when an active folder is itself a junction to a volume id, `done`
+  emptied its target, because `mv` copies there. Windows is now asked for every
+  folder before `run`, `done`, `restore` and `purge`.
+- MAJOR: a junction with a line break in its name passed as plain. Such a name
+  now means keep.
+- MINOR: no test for a folder trashed anew during the check. Added.
+
 The findings of the first review as reported:
 
 Lines are in `scratch.sh`. "Rep." means the reviewer reproduced it.
@@ -292,7 +301,7 @@ rewrite it, with run 4's open findings, before phase 2 starts.
 | 2026-12-25 | Phase 1: failing tests for the review findings (`enforcement/test-scratch-2.sh`) | |
 | 2026-12-25 | Phase 1: review findings fixed; Windows runs 0 failed, 0 skipped except the Linux-only case | |
 | 2026-12-25 | Phase 1: second review (d8e2ea4) found 1 BLOCKER, 2 MAJOR, 4 MINOR; failing tests for them, then fixed | |
-| 2026-12-25 | Phase 1: third review (8a35536) found 2 MAJOR, 1 MINOR; tests for them | |
+| 2026-12-25 | Phase 1: third review (8a35536) found 2 MAJOR, 1 MINOR; tests for them, then fixed | |
 
 ## Decision log
 

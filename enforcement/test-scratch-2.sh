@@ -285,11 +285,11 @@ part_third() {
   t 'SC3 done refuses a folder that is a junction to a volume id' eval '[ "$rc" != 0 ] && grep -q keep "$H/target/keep" && [ ! -e "$R/trash/$ID" ] && [ "$before" = "$(ledger)" ]'
   unlink_dir "$DIR"
   sec; mkdir -p "$H/target2"; echo keep > "$H/target2/keep"
-  mk lines; mkdir "$DIR/x"; volume_link "$H/target2" "$DIR/volume-link"
-  odd=$'x\ncomplete'; mv "$DIR/volume-link" "$DIR/$odd"; [ -f "$DIR/$odd/keep" ] || broken 'fixture: line break in a name'
+  mk lines; mkdir "$DIR/x"; # Windows has U+F00A in the name, Git Bash shows it as a line break.
+  odd=$'x\ncomplete' native=$'x\xef\x80\x8acomplete'; volume_link "$H/target2" "$DIR/$native"; [ -f "$DIR/$odd/keep" ] || broken 'fixture: line break in a name'
   bin "$ID"; run sc purge
   t 'SC7 purge keeps a junction with a line break in its name' eval 'grep -q keep "$H/target2/keep" && [ -f "$R/trash/$ID/f.txt" ]'
-  mv "$R/trash/$ID/$odd" "$R/trash/$ID/volume-link" 2>/dev/null; unlink_dir "$R/trash/$ID/volume-link"
+  unlink_dir "$R/trash/$ID/$native"
   sec; mk anew; bin "$ID"; t0=$(date +%s)
   stub find "' . -xdev -type d '*" "( cd '$P' && bash '$S' restore '$ID' && bash '$S' done '$ID' && touch '$H/anew' ) >/dev/null 2>&1"
   run with_stub find purge
