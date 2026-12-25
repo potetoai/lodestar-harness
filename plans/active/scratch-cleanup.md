@@ -30,7 +30,7 @@ Three phases, one PR each, usable one by one. The owner approved this on
    needs the owner's typed approval of a numbered list with a reason per item
    and a one-time code. An exception list per project. Overwrites, `mv` onto a
    file and git commands that drop uncommitted work are guarded too. An off
-   switch only the owner uses, and a pilot in one project first. Draft: section 4.
+   switch only the owner uses, and a pilot in one project first. Criteria: section 4.
 3. A lint for deletes written inside scripts, and a weekly report of files
    made outside scratch. The report deletes nothing.
 
@@ -236,60 +236,243 @@ Accepted: a killed `run`; no hard links on exFAT (say so in the error). Not
 checked: macOS (watch `find <path> -type d -delete` on the top folder), a
 network drive, a clock set ahead.
 
-## 4. Phase 2 draft (not approved for build)
+## 4. Phase 2: the guard
 
-Old numbers. The owner's later rules in the decision log win over this text;
-rewrite it, with run 4's open findings, before phase 2 starts.
+Rewritten 2026-12-25 from the owner's rules in the decision log; it replaces
+the first draft (old numbers SC9 to SC12, SC15). Two PRs:
 
-- SC9. The guard blocks a recursive or wildcard delete of a drive, the home
-  folder, a project root, `.git`, a path outside the project, or a path the
-  guard cannot resolve. The project is the git worktree holding the session's
-  folder, plus the other worktrees `git worktree list` shows for that
-  repository; without git, the session's folder. Relative paths start from the
-  shell's current folder in the hook input. An earlier `cd`, `chdir`, `pushd`,
-  `popd`, `Set-Location`, `Push-Location`, `Pop-Location` or alias of these is
-  followed, or the relative delete is blocked. Allowed: paths strictly inside
-  a recorded, active scratch folder, unless they hold or lie in a worktree or
-  repository for which SC4 makes `done` refuse; and a variable with at least
-  one assignment in the command, every one being `mktemp -d` or a literal path
-  that itself passes; one set by `for`, `read` or any other means is blocked.
-  For any variable only quoted `"$d"` itself, or a path that stays under
-  `"${d:?}"`, passes; in PowerShell only `$d` itself. A relative or wildcard
-  delete after a folder change passes only if the target passes and the folder
-  change is joined to it by `&&`. Any delete command, also a non-recursive one
-  on a single file, that targets the trash, the ledger or anything in them is
-  blocked. Covered: `rm` with any recursive flag spelling or a wildcard;
-  `find` with `-delete` or `-exec rm`; `xargs rm`; `Remove-Item` and its
-  aliases with `-Recurse` or a wildcard; `rd` or `rmdir` with `/s`; `del` with
-  `/s` or a wildcard; `Remove-Item` or an alias fed by a pipe; PowerShell
-  flags also abbreviated (`-r`, `-rec`); each also by full path (`/bin/rm`),
-  after a newline, `&&`, `||`, `;`, `|`, `(`, `$(`, `then`, `do`, `sudo`, or
-  inside a heredoc fed to a shell, `bash -c`, `cmd /c`, `powershell -Command`.
-  Paths compare after resolving links, `C:\`, `C:/`, `/c/` and `~`, ignoring
-  case on Windows and macOS.
-- SC10. Inside the project, the guard blocks a recursive or wildcard delete
-  that covers a tracked file or an untracked file, ignored ones included.
-  Allowed: these folders and any path or wildcard inside them, when the folder
-  is named `node_modules`, `dist`, `build`, `.next`, `coverage`,
-  `__pycache__`, `.pytest_cache` or `.ruff_cache`, git ignores it, it holds no
-  tracked file, and neither it nor a direct child is a linked worktree or a
-  repository for which SC4 makes `done` refuse. A non-recursive delete naming
-  each file without a wildcard passes, tracked or not.
-- SC11. The guard blocks `git clean` with `-f`, `--force` or a combined flag
-  holding `f`, unless `-n` or `--dry-run` is present, and `git worktree
-  remove` with `-f` or `--force`, also with `git -C <path>`. Plain `git
-  worktree remove` passes.
-- SC12. A blocked command says why and what to do instead. Commands that
-  delete nothing, and deletes quoted as text in a commit message or a heredoc
-  written to a file, pass; the same text inside `bash -c` or a heredoc fed to
-  a shell is blocked.
-- SC15. If the guard cannot read its input or check a path, it blocks commands
-  containing a covered delete form, says the check failed, and lets all others
-  pass. The guard limits its own checks to 10 seconds, below the installed
-  hook timeout; running out counts as a failed check. A command with no
-  covered delete word or git form exits before any git call or path check.
-  Tests cover missing `jq`, failing git, a git that hangs, and malformed
-  input.
+- 2a: the guard, approval lists, overwrites, the switch and the pilot (DG1 to
+  DG15 below).
+- 2b: the exception list per project, with a record that this project's agent
+  created the file. Its criteria are written and reviewed after 2a. Until
+  then a listed file needs an approval like any other.
+
+What it is for: mistakes, such as a wrong path, an empty variable or work not
+yet in git. It is not a defense against an agent that hides a delete on
+purpose, or against deletes inside a script or program that a command starts
+(phase 3 lints those).
+
+How it stays simple: earlier critic runs kept finding shell forms that a
+clever reader of commands got wrong. So the guard lets few, literal forms pass
+and blocks the rest. What the
+owner approves is not deleted by a shell command but moved to the trash by a
+tool that checks the real paths, and can be restored for 7 days.
+
+Measured on this machine, two weeks of 16,809 agent Bash commands: `rm` 531
+(201 with a variable), `git rm` 21, `mv` 50, `cp` 196, `git checkout` or
+`git restore` 141, `find -delete` 11, `git clean` 4, `git reset --hard` 3,
+`xargs rm` 3.
+
+Files: `enforcement/agents/claude/global/delete-guard.sh` (the hook, the owner's
+typed lines, and `ask` and `move`) and `delete-guard.pl` beside it (reads the commands),
+a read-only `check` in `scratch.sh`, state in `~/.lodestar/delete-guard/`.
+
+### Phase 2a review
+
+- Run 1 (full, 2026-12-25): did not read sections 1 and 3, the phase 1 review,
+  the scratch tests; PowerShell and macOS not run.
+- BLOCKER: an earlier command in the call changes the state the check saw. Fixed: such checks count only for the first command.
+- BLOCKER: `mv` into scratch, then `rm`, avoids the approval. Fixed (DG5).
+- BLOCKER: `git checkout <commit> -- f` and `git restore --source` overwrite an untracked file. Fixed (DG4).
+- BLOCKER: `git worktree remove` deletes ignored files. Fixed (DG4).
+- MAJOR: base folder after a leading `cd`. Fixed (Words).
+- MAJOR: "covered word" undefined. Fixed (Words, DG3, DG13).
+- MAJOR: other overwriting PowerShell forms. Fixed (DG6).
+- MAJOR: who types the on and off lines. Fixed (DG1, DG11).
+- MAJOR: which folder is the session's; worktrees and own scratch. Fixed (DG1, Words).
+- MAJOR: a junction or mount inside own scratch. Fixed (Words).
+- MAJOR: nothing measures what gets blocked. Fixed (DG15); DG7 and DG8 narrowed to real targets.
+- MINOR: `ln -f`, `&>`, `2>`, `git stash push -u`. Fixed (DG5, DG9).
+
+- Run 2 (full, 2026-12-25): did not read most of `scratch.sh`, `rules/`, the tests; PowerShell, Linux and macOS not run.
+- BLOCKER: `scratch.sh run <id> -- rm ...` passed whole. Fixed (DG8).
+- BLOCKER: `ln -sf` replaces an uncommitted file. Fixed (DG5).
+- MAJOR: redirects later in a call contradicted Words. Fixed (DG5).
+- MAJOR: `git checkout` of a path judged the whole tree. Fixed (DG4).
+- MAJOR: git overwrites an ignored file another commit tracks. Fixed (DG4).
+- MAJOR: `robocopy /MIR`. Fixed (DG3).
+- MAJOR: which side is in own scratch; `-n` with `-f`. Fixed (DG5).
+- MINOR: `cp` on a remote host blocked. Fixed (DG3).
+
+- Run 3 (narrowed, 2026-12-25): Words, DG3, DG4, DG5, DG8; did not read sections 1 to 3, `rules/`, the tests. The last run of the limit; the owner's words of 2026-12-25 cover every fix that is stricter, so these were made as proposed, without a further run.
+- BLOCKER: `mv "$OUT"/*` into own scratch, then `rm`. Fixed (DG5).
+- MAJOR: "target" of `ln -sf` can be read as the file it points to. Fixed (DG5).
+- MAJOR: `git merge`, `pull`, `rebase`, `cherry-pick` overwrite an ignored file too. Fixed (DG4).
+- MAJOR: a switch passed anywhere against Words. Fixed: only as the first command (DG4).
+- MINOR: `git checkout <commit> -- src/` looks at the whole tree. Kept as written, it is the stricter reading.
+- MINOR: `docker exec web sh -c 'cp a b'` is blocked. Kept as written, it is the stricter reading.
+
+### Phase 2a criteria
+
+Words.
+
+- A literal path has no variable, command substitution, backtick, brace or
+  `..`; a leading `~/` is allowed. Wildcards count as not literal, except in
+  the last part of a path in own scratch.
+- The base folder is the shell's folder in the hook input, or one literal
+  `cd <path> &&` at the start of the call. After any other folder change in
+  the call a relative path counts as not literal, for `rm`, `mv`, `cp`, git
+  and redirects alike.
+- The first command is the first one of the call, after that one `cd`. A check
+  of the state on disk (saved in git, not there, nothing replaced, clean
+  status) counts only for the first command, because an earlier command can
+  change the state. Later in the call only targets in own scratch, `mv -n` or
+  `cp -n`, and a redirect to a new file (DG5) pass.
+- Own scratch: strictly inside an active folder that the ledger records for
+  this session and for a project that is this one in the sense of DG1, and
+  neither holding nor lying in what SC4 protects. A recursive `rm` there also
+  needs the plain-folder check of `purge` (SC7) for a target that is a folder.
+- Saved in git: a regular file whose content on disk is the content in the
+  current commit.
+- Paths compare after links are resolved, with `C:\`, `C:/` and `/c/` as one,
+  without case on Windows and macOS.
+- Covered words: `rm`, `mv`, `cp`, `ln`, `tee`, a redirect that DG5 covers, and
+  every form named in DG3, DG4 and DG6.
+
+- DG1. The guard acts only in a project where it is on; a project is a git
+  repository with all its worktrees, or without git the folder. Elsewhere it
+  passes everything. It acts when the project folder of the session
+  (`CLAUDE_PROJECT_DIR`) or the shell's current folder lies in such a project.
+  `delete-guard.sh on`, run in a project, or the owner's typed line `bật chốt
+  xóa` (`delete guard on`) turns it on there. Only the owner's typed line
+  `tắt chốt xóa` (`delete guard off`) turns it off there. What counts as a
+  line the owner typed: DG11, for every line of the owner.
+- DG2. In a Bash command, `rm` in any spelling (full path, `\rm`, after
+  `sudo`, `env`, `command`, `nohup`, `time`, `timeout`, `exec`, an assignment;
+  after a newline, `;`, `&`, `&&`, `|`, `||`, `(`, `{`, `$(`, a backtick, `!`,
+  `then`, `do`, `else`) passes only if every target is a literal path that is
+  in own scratch, or, in the first command and without a recursive flag, is
+  saved in git or is not there while its parent folder is. Every other `rm`
+  is blocked, single files included.
+- DG3. Always blocked in a Bash command: `unlink`, `shred`, `truncate`,
+  `find` with `-delete` or an `-exec`, `-execdir`, `-ok` or `-okdir` of a covered
+  word, `xargs` or `parallel` with a covered word, `rsync` with a `--delete`
+  flag, `robocopy` with `/MIR`, `/PURGE`, `/MOVE` or `/MOV`, `git clean` with a force flag and no dry run, `git worktree remove`
+  with a force flag, `git stash drop` and `clear`, `git rm` with a force flag.
+  Also text that another program will run when it holds a covered word (a
+  redirect does not count here): the argument of `bash -c`, `sh -c`, `eval`,
+  `cmd /c`, `powershell`, `pwsh`, `wsl`, `trap`, of `python -c` or `node -e`, and
+  a heredoc or here-string fed to one of these. For `ssh`, `docker exec`,
+  `docker run` and `adb shell` only `rm` and the forms of this criterion count,
+  and the message says that the owner runs such a delete. For Python and Node the covered words are
+  `rmtree`, `os.remove`, `os.unlink`, `.unlink(`, `rmSync`, `unlinkSync`,
+  `fs.rm(`, `fs.unlink(`, `rmdirSync`.
+- DG4. Git commands that drop uncommitted work pass only as the first command
+  and in a repository the guard can name: that of the base folder or of a
+  literal `git -C`.
+  - `git reset --hard`, and `git checkout` or `git switch` with a force flag,
+    need a `git status` with nothing uncommitted or untracked.
+  - `git checkout` or `git restore` of paths (`--`, `.`, or an argument that
+    names an existing path; not `git restore --staged` alone) needs every
+    path to be literal and either not there, saved in git, or in a merge
+    conflict and taken with `--ours` or `--theirs`. A folder or `.` needs no
+    uncommitted change in a tracked file, and with a commit or `--source`
+    named nothing uncommitted or untracked.
+  - Every form that names another commit or branch, and a plain switch of
+    branch, `git merge`, `git rebase`, `git cherry-pick` and `git pull` (checked
+    against the upstream as last fetched), is blocked when that commit adds a
+    path that is on disk and not tracked now, ignored files included; git
+    would overwrite an ignored one without a word. The message names the
+    paths. `git switch -c` and `git checkout -b` without a start point, and
+    `--abort`, `--continue` and `--skip`, pass anywhere in the call.
+  - `git worktree remove` without force needs a literal path to a worktree
+    with no ignored file in it; the message names them.
+- DG5. Overwrites in a Bash command.
+  - `mv` and `cp` pass when the target is literal and in own scratch; with `-n`
+    and no force flag; or as the first command when sources and target are
+    literal and nothing is replaced but a file saved in git. `mv` needs a
+    literal target also with `-n`.
+  - `mv` into a scratch root passes only when every source is literal and in
+    own scratch, so scratch is no way around an approval. `mv` of a link or junction is blocked
+    on Windows.
+  - `ln` with a force flag passes only when the link it creates is literal and
+    in own scratch.
+  - A redirect to a file (`>`, `>|`, `&>`, `2>`; not `>>`) and `tee` without `-a`
+    pass when the path is literal and in own scratch, is a device such as
+    `/dev/null`, was not there or empty at the check, or, in the first command,
+    is a file saved in git. In a call that also holds `mv`, `cp` or `ln`
+    outside own scratch, "not there" does not count. A relative path after any
+    folder change but the leading `cd` is blocked. A path with a variable or
+    substitution passes (accepted limit).
+- DG6. In the PowerShell tool there is no allowed form. Blocked, in any letter
+  case and with flags abbreviated: `Remove-Item` and its aliases (`ri`, `rm`,
+  `rmdir`, `rd`, `del`, `erase`), `Clear-Content`, `clc`, `.Delete(`, `Move-Item`,
+  `Copy-Item`, `Set-Content`, `Out-File` and their aliases, `New-Item` with
+  `-Force`, a redirect `>` to anything but `$null`, and the forms of DG3 and
+  DG4. The message points to Bash or the Write tool.
+- DG7. No tool call may change the guard's records: blocked are a covered form
+  whose target is, or a DG3 form that names, the state folder of the guard, a
+  ledger, a trash or `scratch-roots.txt`, and an Edit or Write of a file in
+  them. Reading them passes.
+- DG8. What passes: commands that delete nothing; covered words as an
+  argument of `echo`, `printf`, `grep`, `rg`, `git grep`, `git log`, `man`,
+  `which`, `type`, or as the subcommand of another program (`npm rm`, `docker
+  rm`, `git remote rm`); quoted text, such as a commit message; a heredoc that
+  is not fed to a shell or interpreter; `rmdir` without `/s`; `delete-guard.sh
+  ask` and `move`; and `scratch.sh`, except that what follows `run <id> --` is
+  read as a command of its own, not the first one. `rm` standing alone as a word in a place
+  the guard cannot read, and a command with a covered word that it cannot
+  split (an open quote), are blocked.
+- DG9. A blocked command says which part was blocked, why, and the way
+  forward: a scratch folder, literal paths, one command per call, `git stash
+  push -u`, `mv -n`, or an approval list.
+- DG10. `ask <file>` reads one item per line, a path and a reason split by a
+  tab. It prints a numbered list with full path, kind, size, number of files,
+  whether git holds it, and the reason, then a one-time code and the exact
+  line the owner types. It makes no code, and says which item, when a line has
+  no reason or its path is not literal and full; is missing or twice; is a
+  link or junction; is, holds or lies in a scratch root or the guard's state;
+  is or holds a drive, the home folder, a project's top folder or a `.git`, or
+  lies in a `.git`; holds what SC4 protects; or is on a drive or file system
+  other than that of the root it would go to. An item inside another item is
+  refused too.
+- DG11. Only a line the owner types approves: `xóa <code>` or `delete <code>`,
+  alone on its line, with `xoá` and `xoa` as spellings, any case. It does not
+  start with the approval word, so no older hook takes it for a plan. Quoted
+  lines, code blocks, and messages from other sessions, subagents or tasks do
+  not count. The same rules on who types, and on spelling, hold for the lines
+  of DG1. A code is used once and is valid for 7 days, as long as the
+  trash keeps a folder. An unknown, used or old code records nothing and says so.
+- DG12. `move <code>` works only after the approval. It first checks every
+  item: same kind, size, modification time, and for a folder the same list of
+  files with their sizes and times as when `ask` ran, and DG10 again. If one
+  differs, nothing is moved, the changed items are named and a new list is
+  needed. Else it makes one scratch folder per drive, writes a list of the
+  original paths and reasons into it, renames each item into it and puts it
+  in the trash. Never copy and delete. If a move fails, the item stays whole
+  where it was, the others stay in the trash, and the result names both.
+  `scratch.sh restore <id>` brings the folder back with the list. Each move is
+  added to a log with time, path, reason and code.
+- DG13. If the guard cannot read its input, `jq` or git fails or hangs, or its
+  checks take more than 10 seconds, it blocks a command that holds a covered
+  word and lets every other pass. The installed hook timeout is longer. A
+  command without any covered word starts no other program from the guard.
+- DG14. Installing keeps every other hook and setting and is safe to repeat
+  (SC13). It installs the hook for the tools `Bash`, `PowerShell`, `Edit`,
+  `Write` and `NotebookEdit`, and for the owner's lines. After it, the guard is
+  off everywhere until DG1. The pilot is this repository. Tests run as in
+  SC14.
+
+- DG15. Before the pilot starts, a replay runs the guard's reading of commands
+  over the agent Bash commands recorded on this machine in the last two
+  weeks, runs none of them, and reports how many would be blocked, per form.
+  Only counts leave the machine. The owner sees the number with the pilot.
+
+DG2 and DG5 let "saved in git" pass without a question, which is looser than
+the owner's rule of 2026-12-25 (any delete outside own scratch needs an
+approval). The file comes back with one git command. The owner decides this
+with the pull request. It is built behind one setting that is off until the
+owner says yes; while it is off, `rm` of such a file and plain `git rm` need
+an approval list.
+
+Accepted limits: a file or link that appears between the check and the
+command, and a folder in own scratch swapped for a link in the same call; programs
+that overwrite through their own flags (`tar`, `unzip -o`, `curl -o`, `sed -i`);
+Edit and Write of files outside DG7, which need a Read first; the owner sees
+the list as the agent shows it; forms no criterion names, such as
+`git reset --merge`, `git checkout-index -f`, `git submodule foreach`, `npx rimraf`,
+`uv run python -c`, `su -c`, `flock`, `busybox mv`, `coproc`, and in PowerShell `iex`,
+`return` or `&` before a covered form.
 
 ## Progress log
 
@@ -302,6 +485,12 @@ rewrite it, with run 4's open findings, before phase 2 starts.
 | 2026-12-25 | Phase 1: review findings fixed; Windows runs 0 failed, 0 skipped except the Linux-only case | |
 | 2026-12-25 | Phase 1: second review (d8e2ea4) found 1 BLOCKER, 2 MAJOR, 4 MINOR; failing tests for them, then fixed | |
 | 2026-12-25 | Phase 1: third review (8a35536) found 2 MAJOR, 1 MINOR; tests for them, then fixed | |
+| 2026-12-25 | Phase 1 merged | #282 |
+| 2026-12-25 | Phase 2: section 4 rewritten as criteria DG1 to DG15; critic runs 1 to 3 found 7 BLOCKER and 15 MAJOR, all fixed | |
+| 2026-12-25 | Phase 2a: failing tests for DG1 to DG15 written (`enforcement/test-delete-guard.sh`) | |
+| 2026-12-25 | Phase 2a: guard built, all test parts green on Windows; replay (DG15) over 14 days: 1506 of 16,599 Bash commands blocked (9%) | |
+| 2026-12-25 | Phase 2a: review of 315b2d1 found 3 BLOCKER, 6 MAJOR, 5 MINOR; failing tests for them, then fixed; replay now 1518 of 16,622 (9%) | #283 |
+| 2026-12-25 | Phase 2a: second review (b4648c9) approved, 3 MINOR false blocks fixed with tests; third (8dcd580) found 1 MAJOR in those fixes, fixed with tests | #283 |
 
 ## Decision log
 
@@ -316,3 +505,8 @@ rewrite it, with run 4's open findings, before phase 2 starts.
 | 2026-12-25 | Proposed, waits for approval: check that an approved item did not change since approval; lint for deletes written inside scripts; single committed, unmodified files named one by one may be deleted without asking |
 | 2026-12-25 | Whole-design review, proposed to the owner: (a) scratch and trash per drive, since moves are rename only; (b) test tools get their temp folder inside scratch (`TMPDIR`), else pytest keeps filling Temp; (c) overwriting, `mv` onto a file, `git reset --hard`, `git checkout .` and `git restore` lose untracked or uncommitted work too: guard them; (d) scratch of a dead session goes to the report, `purge` also runs at session start; (e) approval lists carry a one-time code, approve in batches, work goes on meanwhile; (f) an off switch for the owner and a pilot in one project; (g) three PRs: scratch and trash, then guard with approvals and lists, then lint and report |
 | 2026-12-25 | Owner: "duyệt scratch-cleanup, làm 3 đợt": the 7 review points and three phases. The agent fixes critic findings that make a rule stricter, and asks only when a fix loosens one or a file loss cannot be closed |
+| 2026-12-25 | Phase 2 in two PRs: 2a guard and approvals, 2b the exception list. The guard reads one delete form only; approved items are moved to the trash, not deleted |
+| 2026-12-25 | Test fixtures corrected while building 2a: the DG1 state check uses `rm -rf src` (a missing file may be deleted by DG2), the age test finds the list by file name, the DG13 fake tools really stand on `PATH`, the long command is written to a file; and the 2 fixture fixes of bfd6f91 |
+| 2026-12-25 | Proposed to the owner with the 2a PR: also take `cd <literal path>` followed by `;` or a new line as the base folder when that folder exists. It would lower the blocked share from 9% to about 6%. It loosens "Words", so it is not built |
+| 2026-12-25 | Review fix M6 follows DG1 over DG13: when git fails, the guard reads `.git` itself, and a project that is surely not on the list passes; one on the list or unclear is still blocked |
+| 2026-12-25 | Review fix M5: a message that holds the output of `ask`, or a line indented by four spaces, does not approve; the owner types the code in a message of its own |

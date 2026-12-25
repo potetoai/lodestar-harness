@@ -7,6 +7,7 @@
 #   scratch.sh restore <id>                     bring it back
 #   scratch.sh list | purge                     show all | delete what is due
 #   scratch.sh sweep                            SessionStart hook: purge in the background
+#   scratch.sh check <session> <kind>:<path>... for delete-guard.sh: is it this session's scratch; changes nothing
 # Only a ledger record makes a folder ours, never its name, place or age.
 # Every doubt means: keep the files and say so.
 set -uo pipefail
@@ -57,7 +58,7 @@ plain_child() {
 # Windows lists as plain ones. robocopy /L only lists, and enters no junction;
 # whatever it does not list (also after an error) means keep.
 only_plain() {
-  local log=$ROOT/purge.d/folders bad rc at mount
+  local log=${2:-$ROOT/purge.d/folders} bad rc at mount
   if [ -z "$win" ]; then
     # A bind mount can have the same device number, so -xdev would enter it.
     [ -r /proc/self/stat ] || return 0 # macOS has none
@@ -603,6 +604,58 @@ cmd_list() {
   printf '%s' "$text"
 }
 
+# own <kind> <path>: strictly inside an active folder of $CHECK_SESSION, and
+# nothing in or around it that "done" would refuse. Sets PROJECT, or WHY.
+# Kinds: f a file or folder; w a file that is written to, so no link; t what
+# rm -r walks; g, G the folder of a wildcard, without and with -r; i a folder
+# that something is put into.
+own() {
+  local kind=$1 path=$2 at r root='' rel id d name
+  if [ -n "$win" ]; then path=$(cygpath -m -- "$path") || { WHY='a path that cannot be read'; return 1; }; fi
+  while [ "${path%/}" != "$path" ]; do path=${path%/}; done
+  if [ -L "$path" ]; then case $kind in f) ;; *) WHY='a link or junction'; return 1 ;; esac; fi
+  if [ -d "$path" ] && [ ! -L "$path" ]; then at=$(resolve "$path")
+  else case $kind in g|G) WHY='not a folder'; return 1 ;; esac
+    at=$(resolve "${path%/*}/") && at=${at%/}/${path##*/}; fi || { WHY='in a folder that is not there'; return 1; }
+  for r in ${ROOTS[@]+"${ROOTS[@]}"}; do
+    case "$(key "$at")" in "$(key "$r")"/active/*) root=$r ;; esac
+  done
+  WHY='not in a scratch folder of this session'
+  [ -n "$root" ] || return 1
+  ROOT=$root rel=${at:$((${#root} + 8))}
+  id=$(key "${rel%%/*}")
+  if [ "$rel" = "${rel%%/*}" ]; then case $kind in g|G|i) ;; *) WHY='a whole scratch folder (use scratch.sh done)'; return 1 ;; esac; fi
+  valid_id "$id" && load "$id" && [ "$STATE" = active ] && [ "$SESSION" = "$CHECK_SESSION" ] && child active "$id" || return 1
+  d=$DIR
+  while [ "$(key "$d")" != "$(key "$at")" ]; do
+    if there "$d/.git" || [ -d "$d/objects" ]; then ! holds_work "$d" || return 1; fi
+    rel=${at:$((${#d} + 1))} name=${rel%%/*}
+    [ "$rel" != "$name" ] || break
+    plain_child "$d" "$name" || { WHY='behind a link or junction'; return 1; }
+    d=$d/$name
+  done
+  [ -d "$at" ] && [ ! -L "$at" ] || return 0
+  case $kind in t|G)
+    [ "$(key "$at")" = "$(key "$DIR")" ] || plain_child "${at%/*}" "${at##*/}" || { WHY='a link or junction'; return 1; }
+    only_plain "$at" "$ROOT/check.$$" 2>/dev/null || { WHY='a folder with a link or junction to another place in it'; return 1; } ;;
+  esac
+  case $kind in i) return 0 ;; esac
+  ! holds_work "$at"
+}
+cmd_check() { # <session> <kind>:<path>...: one line each, yes and the project, or no and why
+  local arg
+  CHECK_SESSION=$1; shift
+  read_roots quiet
+  for arg in "$@"; do
+    WHY=
+    case $arg in
+      work:*) if holds_work "${arg#*:}"; then printf 'no\t%s\n' "$WHY"; else printf 'yes\t\n'; fi; continue ;;
+      plain:*) arg=${arg#*:}; if plain_child "${arg%/*}/" "${arg##*/}"; then printf 'yes\t\n'; else printf 'no\ta link or junction\n'; fi; continue ;;
+    esac
+    if own "${arg%%:*}" "${arg#*:}"; then printf 'yes\t%s\n' "$PROJECT"; else printf 'no\t%s\n' "$WHY"; fi
+  done
+}
+
 usage() { sed -n '4,9s/^# *//p' "$self" >&2; exit 2; }
 command=${1:-}; [ $# -eq 0 ] || shift
 case $command in
@@ -610,6 +663,7 @@ case $command in
   list) [ $# -eq 0 ] || usage; cmd_list ;;
   purge) [ $# -eq 0 ] || usage; cmd_purge ;;
   restore) [ $# -eq 1 ] || usage; cmd_restore "$1" ;;
+  check) [ $# -ge 2 ] || usage; cmd_check "$@" ;;
   'done'|run)
     id= session=
     while [ $# -gt 0 ] && [ "$1" != -- ]; do
