@@ -281,7 +281,7 @@ sub turn_off {
         if ($o->at(2) eq '((' && substr($o->{s}, $o->{p}) =~ /^\(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)/) { $o->{p} += length $&; $o->scan($&) if $& =~ /\$\(|`/; next }
         $o->{p}++; my $keep = $o->{pipe}; $o->inner(')'); $o->{pipe} = $keep; next;
       }
-      if (substr($o->{s}, $o->{p}, 80) =~ /^(\d*|\{\w+\}|&)(<<<|<<-|<<|<>|<&|<|>>|>\||>&|>)/ && !($1 eq '' && $o->at(2) =~ /^[<>]\($/) && !($1 eq '&' && $2 !~ /^>/)) {
+      if (substr($o->{s}, $o->{p}, 80) =~ /^(\d*|\{\w+\}|&)(<<<|<<-|<<|<>|<&|<|>>|>\||>&|>)/ && !($1 eq '' && $o->at(2) =~ /^[<>]\($/) && !($1 eq '&' && substr($2, 0, 1) ne '>')) {
         my ($fd, $op) = ($1, $2); $o->start; my $cmd = $o->{cmd}; $o->{p} += length "$fd$op";
         $o->{p} += $o->at eq '\\' ? 2 : 1 while $o->at =~ /[ \t]/ || $o->at(2) eq "\\\n";
         my $w = $o->word; $o->{cmd} = $cmd;
@@ -665,7 +665,7 @@ sub do_git {
 my $GUARD = qr/(?<![\w-])delete-guard\.(?:sh|pl)(?![\w-])/i;
 my $GUARD_FILE = qr{(?:^|[/\\])delete-guard\.(sh|pl)$}i;
 my %RUNS = ( # code that starts a program, per language
-  python => qr/\bsubprocess\b|\bos\.(?:system|exec|spawn|posix_spawn)|\bpopen\b|\brunpy\b|\b(?:exec|spawn)\w*\s*\(/i,
+  python => qr/\bsubprocess\b|\bos\.(?:system|exec|spawn|posix_spawn)|\bpopen\b|\brunpy\b|\b(?:exec(?:[lv]\w*)?|spawn\w*)\s*\(/i,
   node => qr/\bchild_process\b|\bexeca\b|\bspawn\w*\s*\(/i,
   perl => qr/\b(?:system|exec|qx|fork|popen|do|require)\b|`/ );
 my $WORDS = qr/(?<![\w.\$-])(?:rm|mv|cp|ln|tee|unlink|shred|truncate)(?![\w-])/;
@@ -716,7 +716,10 @@ sub pwsh_hit {
 
 # --- one simple command -------------------------------------------------------------
 my %SHELL = map { $_ => 1 } qw(bash sh zsh dash ksh);
-sub name_of { my $w = shift; return '' if $w->{dyn}; my $n = $w->{v}; $n =~ s{\\}{/}g if $win; $n =~ s{.*/}{}; $n =~ s/\.exe$//i; $win ? lc $n : $n }
+# tail_of <word>: the literal file name after a variable folder, "bash.exe" in "$X/bin/bash.exe"
+sub tail_of { my $w = shift; return unless defined $w->{v}; my $h = Reader::holes($w); !$w->{glob} && $h =~ /\x02/ && $h =~ m{/([\w.+ -]+)$} ? $1 : undef }
+# In a call that names the guard's files a program is known by that name too (EX6).
+sub name_of { my $w = shift; my $n = $w->{v}; if ($w->{dyn}) { $n = $named ? tail_of($w) // '' : '' } $n =~ s{\\}{/}g if $win; $n =~ s{.*/}{}; $n =~ s/\.exe$//i; $win ? lc $n : $n }
 sub rest { join ' ', map { $_->{v} } @_ }
 sub rest_holes { join ' ', map { Reader::holes($_) } @_ }
 sub unwrap { # drops what runs another program: sudo, env, nohup, ...
@@ -773,8 +776,8 @@ sub guard_run {
   elsif ($n eq 'source' || $n eq '.') { return 0 if @w < 2; $at = 1 }
   my ($s, @a) = @w[$at .. $#w];
   return 1 if $check;
-  my $h = Reader::holes($s); my ($tail) = $h =~ m{/([^/\x02]+)$}; # "$X/bin/activate" is another file, whatever $X is
-  if (($s->{dyn} || $h =~ /\x02/) && !(defined $tail && !$s->{glob} && "/$tail" !~ $GUARD_FILE) || $at && $s->{m} =~ /\{\}/) { bad('delete-guard', "$s->{v}: the call names the guard's own script, and what it runs here is not literal", 'Write the script path out.'); return 1 }
+  my $tail = tail_of($s); # "$X/bin/activate" is another file, whatever $X is
+  if ($s->{dyn} && !(defined $tail && "/$tail" !~ $GUARD_FILE) || $at && $s->{m} =~ /\{\}/) { bad('delete-guard', "$s->{v}: the call names the guard's own script, and what it runs here is not literal", 'Write the script path out.'); return 1 }
   return 0 unless $s->{v} =~ $GUARD_FILE;
   my $how = 'Run it as: bash <full path>/delete-guard.sh make, drop, allow, exceptions, forget, ask or move.';
   if (lc $1 eq 'pl' || $n eq 'source' || $n eq '.' || $n eq 'perl') { bad('delete-guard', "the guard's own files run only through delete-guard.sh", $how); return 1 }
@@ -887,6 +890,7 @@ sub read_call {
   my ($tool, $t, $large) = @_; @bad = (); $named = $t =~ $GUARD ? 1 : 0; $in_make = 0; $raw = $t; $depends = 0; $mode = ''; $t =~ s/\r\n/\n/g;
   if ($tool eq 'PowerShell' && $named) { bad('PowerShell', "it names the guard's own script, which the guard does not read in PowerShell", 'Use the Bash tool for delete-guard.sh.'); return }
   if ($tool eq 'PowerShell') { bad('PowerShell', 'a form that can delete or overwrite; the guard reads none in PowerShell', 'Use the Bash tool, or the Write tool for a file.') if pwsh_hit($t); return }
+  if (length $t > 1_000_000) { bad('too large', 'the call is too large to check in time', 'Write the text to a file with the Write tool, and run a short command on it.'); return }
   my $list = eval { Reader->new($t)->run };
   if (!$list && $large && !has_word($t)) { return }
   if (!$list) { bad('unreadable', 'the guard cannot split this command (an open quote?), and it holds a word that can delete or overwrite'); return }
