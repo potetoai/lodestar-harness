@@ -24,9 +24,17 @@ use warnings;
     }
     push @{$o->{out}}, @{$r->{out}};
   }
-  sub word { my $o = shift; my $w = $o->SUPER::word(@_); $w->{src} = substr $o->{s}, $w->{from}, $o->{p} - $w->{from}; $w }
+  # {in} holds one entry per open if, loop, case, { and (: 1 when what is inside may not run
+  sub maybe { my $o = shift; ($o->{last} // '') =~ /^(?:&&|\|\|)$/ ? 1 : 0 }
+  sub start { my $o = shift; my $new = !$o->{cmd}; $o->SUPER::start; $o->{cmd}{maybe} = $o->maybe || grep({ $_ } @{$o->{in} // []}) ? 1 : 0 if $new }
+  sub inner { my ($o, $close) = @_; my $last = $o->{last}; push @{$o->{in}}, $o->maybe; $o->{last} = ''; $o->SUPER::inner($close); pop @{$o->{in}}; $o->{last} = $last }
+  sub word {
+    my $o = shift; my $first = $o->{cmd} && !@{$o->{cmd}{words}}; my $w = $o->SUPER::word(@_); $w->{src} = substr $o->{s}, $w->{from}, $o->{p} - $w->{from};
+    if ($first && $w->{src} =~ /^(?:(if|while|until|for|select|case)|(\{)|fi|done|esac|\})$/) { if (defined $1) { push @{$o->{in}}, 1 } elsif (defined $2) { push @{$o->{in}}, $o->maybe; $o->{last} = '' } else { pop @{$o->{in}} } }
+    return $w;
+  }
   sub finish {
-    my ($o, $op) = @_; my $n = @{$o->{out}}; $o->SUPER::finish($op); return if @{$o->{out}} == $n;
+    my ($o, $op) = @_; my $n = @{$o->{out}}; $o->SUPER::finish($op); $o->{last} = $op; return if @{$o->{out}} == $n;
     my $c = $o->{out}[-1]; $c->{line} = $o->line_at($c->{from}); $c->{end} = $c->{line} + lines($c->{raw});
     $_->{line} = $o->line_at($_->{from}) for @{$c->{words}};
   }
@@ -62,25 +70,50 @@ sub risky_as_written {
 # --- shell and Makefile ----------------------------------------------------------------
 my $lint_make = 0;
 sub bare { my $s = shift // ''; return ($1, 1) if $s =~ /^'([^']*)'$/; $s =~ s/\\(["\$`\\])/$1/g; $s =~ s/["']//g; ($s, 0) }
-# assigned <commands>: per name, whether every value given to it is mktemp (LR2)
+my $MKTEMP = qr/^(?:\$\(\s*(?:command\s+)?mktemp\b[^;|&]*\)|`\s*mktemp\b[^;|&]*`)$/;
+# without_names <text>: what is left of it when every name in it is empty
+sub without_names { my $e = shift; $e =~ s/\$\{[^{}]*\}|\$\([^()]*\)|`[^`]*`|\$\w+|\$[\@*#?!]//g; $e }
+sub climbs { $_[0] =~ m{(?:^|/)\.\.(?:/|$)} }
+# assigned <commands>, <names known from around them>: what each name is worth (LR2).
+# 2: sure; 1.5: sure inside quotes only, a value holds a blank; 1: only when nothing follows
+# it (all mktemp, or it may have no value yet, and an empty name alone deletes nothing); 0: not
+my $SYSTEM = qr{^/+(?:(?:bin|boot|dev|etc|lib\w*|sbin|sys|usr|var)(?:/|$)|(?:opt|srv|tmp|mnt|media|root)/*$)};
 sub assigned {
-  my %temp; my $see = sub { my ($n, $ok) = @_; $temp{$n} = ($temp{$n} // 1) && $ok };
-  for my $c (@_) {
-    my @w = @{$c->{words}}; my $lead = 1;
+  my ($list, $known) = @_; my (%temp, %value, %worth, %always); my $see = sub { my ($n, $v, $checked) = @_; push @{$value{$n}}, [$v, $checked]; $temp{$n} = ($temp{$n} // 1) && defined $v && $v =~ $MKTEMP };
+  for my $at (0 .. $#$list) {
+    my $c = $list->[$at]; my @w = @{$c->{words}}; my $lead = 1;
+    my $next = $at < $#$list && $list->[$at + 1]{words}[0]; my $checked = @w == 1 && $c->{op} eq '||' && $next && $next->{v} =~ /^(?:exit|return)$/;
+    my $sets = @w && ($w[0]{m} =~ /^(?:local|declare|export|readonly|typeset)$/ || !grep { $_->{m} !~ /^\w+(?:\[.*\])?\+?=/ } @w); # not "X=1 command", which sets it for the command only
     for my $i (0 .. $#w) {
       my $m = $w[$i]{m} // '';
       if ($m =~ /^(?:local|declare|export|readonly|typeset)$/ && $lead) { next }
       if ($lead && $m =~ /^(\w+)(\[.*\])?(\+?)=/) {
         my ($n, $odd) = ($1, $2 || $3); (my $v = $w[$i]{src} // $w[$i]{v}) =~ s/^\w+(?:\[.*?\])?\+?=//; ($v) = bare($v);
-        $see->($n, !$odd && $v =~ /^(?:\$\(\s*(?:command\s+)?mktemp\b[^;|&]*\)|`\s*mktemp\b[^;|&]*`)$/);
+        next unless $sets; $see->($n, $odd || $v =~ /^\(/ ? undef : $v, $checked); $always{$n} = 1 unless $c->{maybe};
       } elsif ($lead && $m =~ /^-/ && $i) { next }
-      elsif ($i == 0 && $m =~ /^(?:for|select)$/) { $see->($w[1]{v}, 0) if $w[1]; last }
-      elsif ($m =~ /^(?:read|mapfile|readarray)$/ && $lead) { $see->($_->{v}, 0) for grep { $_->{v} =~ /^\w+$/ } @w[$i + 1 .. $#w]; last }
+      elsif ($i == 0 && $m =~ /^(?:for|select)$/) { $see->($w[1]{v}) if $w[1]; last }
+      elsif ($m =~ /^(?:read|mapfile|readarray|unset|getopts|printf)$/ && $lead) { last if $m eq 'printf' && ($w[$i + 1]{v} // '') ne '-v'; $see->($_->{v}) for grep { $_->{v} =~ /^\w+$/ } @w[$i + 1 .. $#w]; last }
       elsif ($i && $w[0]{m} =~ /^(?:local|declare|export|readonly|typeset)$/) { next }
       else { $lead = 0 }
     }
   }
-  return \%temp;
+  my $worth; $worth = sub {
+    my $n = shift; return $worth{$n} if defined $worth{$n}; return $known->{$n} // 0 unless $value{$n};
+    $worth{$n} = 0; my $all = 2; my $made = grep { $_->[1] && ($_->[0] // '') =~ $MKTEMP } @{$value{$n}}; # 0 while it is looked at: a circle is not sure
+    for (@{$value{$n}}) {
+      my ($v, $checked) = @$_; my $one = 0;
+      if (!defined $v) { }
+      elsif ($v =~ $MKTEMP) { $one = 2 if $checked }
+      elsif ($v =~ /^\$\(\s*cd\s+(?:--\s+)?\$(?:$n|\{$n\})\s*&&\s*pwd(?:\s+-[LP])?\s*\)$/) { $one = 2 if $made }
+      elsif ((my $e = without_names($v)) !~ /[\$`]/) {
+        if ($v =~ /^\$(?:(\w+)|\{(\w+)\})(.*)$/s && !climbs($3)) { $one = $worth->($1 // $2) }
+        if ($one < 1.5) { $one = $e ne '' && risky($e) eq '' && !($v =~ /^[\$`]/ && $e =~ $SYSTEM) ? 2 : 0 } $one = 1.5 if $one && $v =~ /\s/;
+      }
+      $all = $one if $one < $all;
+    }
+    $all = $all == 2 ? 1 : 0 if !$always{$n}; return $worth{$n} = $all || ($temp{$n} ? 1 : 0);
+  };
+  $worth->($_) for keys %value; return \%worth;
 }
 # target <word> <temp names> <find with a filter>: why it is a finding, and the fix
 sub target {
@@ -96,19 +129,19 @@ sub target {
     if ($head =~ m{^\$\{\w+:-([^\$`{}]+)\}$}) {
       my $lit = $1; if ($lit =~ m{^(?:/|~|[A-Za-z]:)}) { my $why = risky($lit); $why = risky($lit . ($rest =~ /[\$`]/ ? '' : $rest)) if $why eq ''; return $why eq '' ? () : ("without a value $why", $FIX_PLACE) }
     }
-    return if $rest eq '' && $head =~ /^\$(?:\w+|\{\w+\})$/ && $temp->{$n};
+    if ($head =~ /^\$(?:\w+|\{\w+\})$/ && (my $worth = $temp->{$n})) { return if $worth == 1 ? $rest eq '' : ($worth == 2 || ($w->{src} // '') =~ /^"/) && !climbs($rest) }
     return ("\$$n can be empty or another folder", $FIX_VAR =~ s/NAME/$n/r) if $n =~ /^[A-Za-z_]\w*$/ && $n !~ /^__make_/;
     return ('$(' . ($n =~ s/^__make_//r) . ') has no value in this file, so it can be empty', 'Give it a literal value in the Makefile.') if $n =~ /^__make_/;
     return ('it starts with a variable, which can be empty or another folder', $FIX_VAR);
   }
   return if $t =~ /^(?:\$\(\s*mktemp\b[^;|&]*\)|`\s*mktemp\b[^;|&]*`)$/;
   return ('it starts with a variable, which can be empty or another folder', $FIX_VAR) if $t =~ /^[\$`]/;
-  (my $e = $t) =~ s/\$\{[^{}]*\}|\$\([^()]*\)|`[^`]*`|\$\w+|\$[\@*#?!]//g; # what is left when the names are empty
+  my $e = without_names($t);
   my $why = $e =~ /[\$`]/ ? '' : risky($e); return $why eq '' ? () : ("with an empty name $why", $FIX_VAR);
 }
 sub shell_text { # shell_text <text> <first line> <temp names>
   my ($text, $line, $temp) = @_; my $r = LintReader->new($text); $r->{line0} = $line; my $list = $r->run;
-  my $own = assigned(@$list); $own->{$_} = exists $own->{$_} ? $own->{$_} && $temp->{$_} : $temp->{$_} for keys %{$temp // {}};
+  my $own = assigned($list, $temp); for (keys %{$temp // {}}) { $own->{$_} = $temp->{$_} if !exists $own->{$_} || $temp->{$_} < $own->{$_} }
   return map { shell_command($_, $own, @{$_->{words}}) } @$list;
 }
 sub shell_command {

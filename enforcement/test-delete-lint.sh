@@ -114,6 +114,69 @@ yes find "$dir" -type f | xargs rm -f
 no find . -name '*.o' | xargs rm -f
 E
 
+# --- sure names (LR2, narrowed after LR9) ----------------------------------------------
+while read -r want code; do n=$((n + 1)); entry "$want" "sure names: $code" "d$n.sh" "${code//@N/$'\n'}"; done <<'E'
+no P=$H/app@Nrm -rf "$P"
+no P=$H/app@Nrm -rf "$P/two" "$P"/*
+no tmp=$(mktemp -d) || exit 2@NH=$tmp/$1@Nexport HOME="$H/home"@Nrm -rf "$HOME/.git"
+no A=/srv/app/cache@Nrm -rf "$A"/*
+no tmp=$(mktemp -d) || exit 2@Ntmp=$(cd "$tmp" && pwd -P)@Nrm -rf -- "$tmp"
+no tmp=$(mktemp -d) || exit 2@NH="$tmp/$1"@Nrm -rf "$H/x" "$H"/c?.out
+no f() { local d; d=$(mktemp -d) || return 1; rm -rf "$d/sub"; }
+yes P=$1@Nrm -rf "$P"
+yes P=$H/@Nrm -rf "$P"
+yes P=$H/$1@Nrm -rf "$P/x"
+yes P=$H/app@NP=$1@Nrm -rf "$P"
+yes P=$H/app@Nread -r P@Nrm -rf "$P"
+yes P=$H/app@Nfor P in "$@"; do rm -rf "$P"; done
+yes P=$H/app@NP+=$1@Nrm -rf "$P"
+yes P=$H/app@Nrm -rf "$P/../.."
+yes P=$H/../..@Nrm -rf "$P"
+yes P=$HOME@Nrm -rf "$P"
+yes P=.@Nrm -rf "$P"
+yes P=/@Nrm -rf "$P"
+yes A=$B@NB=$A@Nrm -rf "$A"
+yes P=${1:-/}@Nrm -rf "$P"
+yes P=$(cat app.txt)@Nrm -rf "$P"
+yes tmp=$(mktemp -d)@NH=$tmp/$1@Nrm -rf "$H"
+yes tmp=$(mktemp -d)@Ntmp=$(cd "$tmp" && pwd -P)@Nrm -rf "$tmp"
+yes tmp=$(cd "$tmp" && pwd -P)@Nrm -rf "$tmp"
+yes rm -rf "$(git rev-parse --git-dir)"/state-*
+yes local tmp=$(mktemp -d) || exit 1@Nrm -rf "$tmp/x"
+yes P=$H/app@Nwhile read -r P; do rm -rf "$P"; done
+yes P=$H/app@Nunset P@Nrm -rf "$P/x"
+yes P=$H/app@Nprintf -v P '%s' "$1"@Nrm -rf "$P"
+yes L="$H/a $1"@Nrm -rf $L
+no L="$H/a b"@Nrm -rf "$L"
+no P=$H/app@Ntrap 'rm -rf "$P"' EXIT
+yes f() { local d=$(mktemp -d) || return 1; rm -rf "$d"/*; }
+yes d=$(mktemp -d | tr -d '\r') || exit@Nrm -rf "$d"/*
+yes tmp=$(mktemp -d) || exit@NR=$tmp/../..@Nrm -rf "$R"
+yes P=$H/app@NQ=$P/..@Nrm -rf "$Q"/*
+yes tmp=$(mktemp -d) || exit@NB=${tmp%/*}@Nrm -rf "$B"
+yes P=$H/app@Nrm -rf "${P%/*}"/*
+yes D="build $OUT/"@Nrm -rf $D
+yes D=(build "$OUT"/)@Nrm -rf "${D[@]}"
+yes OUT=$H/out make install@Nrm -rf "$OUT"/*
+yes HOME="$tmp/home" bash x.sh@Nrm -rf "$HOME/.git"
+yes if [ -n "$1" ]; then OUT=$1/out; fi@Nrm -rf "$OUT"/*
+yes [ -n "$1" ] && OUT=$1/out@Nrm -rf "$OUT"/*
+yes [ -n "$1" ] && { ls; OUT=$1/out; }@Nrm -rf "$OUT"/*
+yes case $1 in a) OUT=$1/out ;; esac@Nrm -rf "$OUT"/*
+no OUT=$H/out@Nif x; then OUT=$H/other; fi@Nrm -rf "$OUT"/*
+no if x; then ls; fi; for i in 1 2; do ls; done; OUT=$H/out@Nrm -rf "$OUT"/*
+no f() { OUT=$H/out; }@Nf@Nrm -rf "$OUT"/*
+no if x; then OUT=$H/out; fi@Nrm -rf "$OUT"
+yes P=$DESTDIR/usr@Nrm -rf "$P/lib"
+yes P=$ROOT/etc@Nrm -rf "$P"
+no tmp=$(mktemp -d) || exit@NP=$tmp/usr@Nrm -rf "$P/lib"
+yes P=${X%/app}@Nrm -rf "$P"/*
+yes P=$(echo app)@Nrm -rf "$P"
+yes tmp=$(mktemp -d) || exit@Ntmp=$(cd "$tmp"; pwd)@Nrm -rf "$tmp"
+yes tmp=$(mktemp -d) || exit@Ntmp=$(cd "$tmp/.." && pwd)@Nrm -rf "$tmp"
+yes HOME=$tmp/home@Nrm -rf "$HOME"
+E
+
 # --- the hook on \rm (m2) ---------------------------------------------------------------
 (cd "$P" && bash "$G" on) >/dev/null 2>&1; t 'fixture: the guard is on' test -s "$LODESTAR_INBOX/delete-guard/on.txt"
 printf '#!/bin/sh\n\\rm -rf "$X"\n' > "$P/alias.sh"

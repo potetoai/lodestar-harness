@@ -691,7 +691,26 @@ The lint.
   substitution is a finding. It is none when written `${NAME:?}` or
   `${NAME:-/literal}` with a literal that is no dangerous place, or when it is
   the bare name (nothing after it) and every assignment of that name in the
-  file is `mktemp`. In a Makefile `$(NAME)` is a finding only when the file
+  file is `mktemp`. It is also none when the target starts with a sure name, written
+  `$X` or `${X}`, and does not climb out with `..`; LR1 goes first, so a bare
+  `$HOME` stays a finding. A name is sure when each of its assignments in the
+  file is one of:
+  - a value with a literal part, so that with every name and substitution in it
+    empty it is neither empty nor a dangerous place (`P=$H/app`). Text inside
+    `$( )` or `${X...}` is no literal part. Behind a name that is not sure, a
+    system folder (`$DESTDIR/usr`) does not count;
+  - a value that starts with a sure name and does not climb out (`H=$tmp/$1`);
+  - one `mktemp` call as the whole value, not behind `local`, `export` or the
+    like, which hide its failure, with `|| exit` or `|| return` right behind it;
+  - beside such a `mktemp`, exactly `$(cd "$X" && pwd)` of itself, with or
+    without `-P`.
+
+  `X=... command` is no assignment, nor is `local X` without a value. A name set
+  in another way (`read`, `mapfile`, `for`, `getopts`, `printf -v`, `unset`,
+  `+=`, an array) is not sure. When something follows the name in the target, one
+  assignment must stand outside `if`, `case`, loops and `&&` or `||`; a function
+  body counts as outside. A value with a blank in it counts only for a target in
+  quotes. In a Makefile `$(NAME)` is a finding only when the file
   gives the name no literal value that is not empty.
 - LR3. Python and node: a target is a finding only when it comes from outside
   the program, in the call itself or by an assignment of that name in the same
@@ -844,6 +863,8 @@ they lie in a project and git does not ignore them.
 | 2026-12-26 | Phase 3: failing tests for LR1 to LR8 and LR10 to LR18; lint and report built; one test fixture is wrong and waits for the owner (a script with two quotes is no broken script) | |
 | 2026-12-26 | Phase 3: owner typed "duyệt sửa test enforcement/test-delete-guard-3.sh". Fixture fixed in LR5 and LR6: the file "it cannot parse" had two quotes, so it was valid shell; now it has one and is really open. The checks are unchanged. Review 1: 3 MAJOR, 8 MINOR; failing tests for them in `test-delete-lint.sh` | |
 | 2026-12-26 | Phase 3: all findings of review 1 fixed; `readers` that ran under `nohup` had the same signal fault and are fixed too | |
+| 2026-12-26 | Phase 3, LR9, run by the owner over 2306 tracked scripts: 36 findings, all in shell, 33 of them false (names that the file itself gives a full path); python, node, PowerShell, Makefile: none. 8 files not checked (4 copies each of `merge-pr.sh` and `guard-install.sh`, quotes the reader cannot split). LR2 narrowed to names that are not sure | |
+| 2026-12-26 | Phase 3: narrowed critic run on LR2: 1 BLOCKER, 6 MAJOR, 4 MINOR (failure hidden by `local`, `..` in a value, values of several words, `X=1 command`, assignments that may not run, system folders); all in the text and tested. Stricter than proposed: `D="build dist"; rm -rf $D` stays a finding | |
 
 ## Decision log
 
