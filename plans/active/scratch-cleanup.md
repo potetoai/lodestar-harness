@@ -841,6 +841,7 @@ they lie in a project and git does not ignore them.
 | 2026-12-26 | Phase 2b: failing tests, then built; review of da345d2 found 3 MAJOR, 7 MINOR, fixed with tests; replay 1126 of 17,783 blocked (6%) | #286 |
 | 2026-12-26 | Phase 2b: review 2 found 2 MAJOR, 3 MINOR, fixed with tests but one MINOR (accepted); review 3 approved, its 3 MINOR are debt (PR text) | #286 |
 | 2026-12-26 | Phase 3: criteria LR1 to LR15 written; critic run 1 found 1 BLOCKER, 16 MAJOR; rewritten as LR1 to LR18; run 2 found 3 MAJOR, run 3 found 1, all fixed | |
+| 2026-12-26 | Phase 3: failing tests for LR1 to LR8 and LR10 to LR18; lint and report built; one test fixture is wrong and waits for the owner (a script with two quotes is no broken script) | |
 
 ## Decision log
 

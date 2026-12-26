@@ -11,11 +11,13 @@
 #   delete-guard.sh drop <path>...   move listed paths that make recorded to the scratch trash, without a question
 #   delete-guard.sh exceptions [--all]   print the exception list
 #   delete-guard.sh forget <path>    take a path off it
+#   delete-guard.sh lint <file>...   show deletes in scripts that can take more than was meant; changes nothing
+#   delete-guard.sh lint-hook     PostToolUse hook for Edit and Write (install.sh): the same for the lines just written
 #   delete-guard.sh replay <folder>...   count what it would block in recorded sessions; runs nothing
 # delete-guard.pl reads the commands. This file decides fast, without starting
 # a program, for what holds no covered word.
 case ${1:-} in
-  hook) ;;
+  hook|lint-hook) ;;
   prompt) echo "delete-guard.sh: only the hook reads the lines of the owner; nothing was done." >&2; exit 2 ;;
   *) # No variable is set before this: "make" hands the environment on as it came.
     case ${BASH_SOURCE[0]} in */*|*\\*) exec perl "${BASH_SOURCE[0]%[/\\]*}/delete-guard.pl" "$@" ;; *) exec perl ./delete-guard.pl "$@" ;; esac ;;
@@ -29,6 +31,27 @@ inbox=${LODESTAR_INBOX:-${HOME:-}/.lodestar}
 # /dev/stdin fails there, so read the open input itself. read starts no program.
 in=
 IFS= read -r -d '' in || :
+
+# The lint is advice on a file that is already written: any doubt is silent.
+if [ "$1" = lint-hook ]; then
+  [ -s "$inbox/delete-guard/on.txt" ] && [ -n "$in" ] || exit 0
+  shopt -s nocasematch
+  wide='-delete|rmtree|(^|[^a-z0-9_])(rm|rmsync|rmdir|rmdirsync|remove-item|ri|rd|del|erase)([^a-z0-9_]|$)'
+  # JSON writes a tab or a line break as \t or \n, right before the word.
+  if [ ${#in} -le 102400 ]; then text=${in//\\[nrt]/ }; [[ $text =~ $wide ]] || exit 0; fi
+  # The lines this edit wrote: all, their numbers from the patch, or "find".
+  # shellcheck disable=SC2016 -- jq variables
+  fields='(.tool_response | if type == "object" then . else {} end) as $r | [.cwd, .tool_input.file_path,
+    (if ($r.structuredPatch | type) == "array" and ($r.structuredPatch | length) > 0 then
+       [$r.structuredPatch[] | reduce (.lines[]?) as $l ({n: .newStart, out: []};
+         if $l[0:1] == "+" then .out += [.n] | .n += 1 elif $l[0:1] == "-" or $l[0:1] == "\\" then . else .n += 1 end) | .out[]] | map(tostring) | join(",")
+     elif .tool_name == "Write" then (if $r.type == "update" then "" else "all" end) else "find" end),
+    .tool_input.new_string] | map(. // "" | tostring) | join("\u001f")'
+  verdict=
+  IFS= read -r -t 5 -d '' verdict < <({ printf '%s' "$in" | jq -j "$fields" | perl "$here/delete-guard.pl" lint-hook; } 2>/dev/null; printf '\0') || verdict=
+  case $verdict in FOUND*) printf '%s\n' "${verdict#FOUND}" >&2; exit 2 ;; esac
+  exit 0
+fi
 # decode: fields split by \037; the text comes last, because it may hold anything.
 decode() {
   # shellcheck disable=SC2016 -- jq variables

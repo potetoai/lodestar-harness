@@ -261,7 +261,7 @@ sub turn_off {
       if ($o->{p} >= length $o->{s}) { die "no closing $close\n" if $close ne ''; $o->finish(''); return }
       if ($o->{cmd} && @{$o->{cmd}{words}}) { # fast: plain words and variables after the first word
         pos($o->{s}) = $o->{p}; my $ws = $o->{cmd}{words};
-        while ($o->{s} =~ /\G[ \t]*(?:([\w.\/:,+%-]+)|\$\w+)(?=[\s;&|])/gc) { push @$ws, defined $1 ? { v => $1, m => $1, from => $-[1] } : { v => '', m => '', dyn => 1, holes => [0], from => $o->{p} } }
+        while ($o->{s} =~ /\G[ \t]*(?:([\w.\/:,+%-]+)|(\$\w+))(?=[\s;&|])/gc) { push @$ws, defined $1 ? { v => $1, m => $1, from => $-[1] } : { v => '', m => '', dyn => 1, holes => [0], from => $-[2], src => $2 } }
         if (pos($o->{s}) != $o->{p}) { $o->{p} = pos $o->{s}; next }
       }
       my $c = $o->at;
@@ -768,7 +768,7 @@ sub script_at {
 # guard_run <pipe> <words>: does this run the guard's own script? Then it was
 # judged here (EX6): only the commands of an agent pass, and only when run
 # directly; "hook" and "prompt" could play the owner's typed line.
-my $MINE = qr/^(make|drop|allow|exceptions|forget|ask|move|on|replay)$/;
+my $MINE = qr/^(make|drop|allow|exceptions|forget|ask|move|on|replay|lint)$/;
 sub guard_run {
   my ($c, @w) = @_; return 0 if $mode eq 'remote' || !$named;
   my $n = name_of($w[0]); my ($at, $check) = (0, 0);
@@ -1303,6 +1303,8 @@ eval {
   elsif ($command eq 'drop') { drop(@ARGV) }
   elsif ($command eq 'exceptions') { exceptions(@ARGV) }
   elsif ($command eq 'forget') { forget(@ARGV) }
-  else { die "usage: delete-guard.sh on | ask <file> | move <code> | allow <file> | make <path>... -- <command> | drop <path>... | exceptions [--all] | forget <path> | replay <folder>...\n" }
+  elsif ($command =~ /^lint(-hook)?$/) { require "$self_dir/delete-lint.pl"; $1 ? lint_hook() : lint(@ARGV) }
+  elsif ($command eq 'scratch-report') { require "$self_dir/scratch-report.pl"; my $what = shift @ARGV // ''; $what eq 'session' ? session_start() : make_report(@ARGV) }
+  else { die "usage: delete-guard.sh on | ask <file> | move <code> | allow <file> | make <path>... -- <command> | drop <path>... | exceptions [--all] | forget <path> | lint <file>... | replay <folder>...\n" }
   1;
 } or do { print STDERR "delete-guard.sh: $@"; exit 1 };

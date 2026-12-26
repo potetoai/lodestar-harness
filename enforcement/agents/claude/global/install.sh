@@ -5,7 +5,7 @@
 # (does nothing until switched on) on Stop and SessionStart, and scratch.sh
 # (deletes trashed scratch folders that are due) on SessionStart, and
 # delete-guard.sh (does nothing in a project where it is off) on PreToolUse and
-# UserPromptSubmit. Writes to $CLAUDE_SETTINGS, else to the profile in use
+# UserPromptSubmit, and its lint on PostToolUse for Edit and Write. Writes to $CLAUDE_SETTINGS, else to the profile in use
 # ($CLAUDE_CONFIG_DIR), else to ~/.claude. Drops entries for
 # these scripts at another path (the folder moved or was renamed). Keeps every
 # other setting and hook. Backs up the file first.
@@ -18,20 +18,21 @@ nudge="bash \"$here/context-nudge.sh\""
 clear="bash \"$here/auto-clear.sh\""
 sweep="bash \"$here/scratch.sh\" sweep"
 guard="bash \"$here/delete-guard.sh\" hook"
+lint="bash \"$here/delete-guard.sh\" lint-hook"
 
 mkdir -p "$(dirname "$settings")"
 [ -f "$settings" ] || echo '{}' > "$settings"
 jq -es 'length == 1 and (.[0] | type == "object")' "$settings" >/dev/null 2>&1 ||
   { echo "Not installed: $settings is empty or not valid JSON. It was not changed; repair it first." >&2; exit 1; }
-new=$(jq --arg s "$base" --arg p "$base --prompt" --arg n "$nudge" --arg k "$clear" --arg ks "$clear --started" --arg w "$sweep" --arg g "$guard" '
+new=$(jq --arg s "$base" --arg p "$base --prompt" --arg n "$nudge" --arg k "$clear" --arg ks "$clear --started" --arg w "$sweep" --arg g "$guard" --arg l "$lint" '
   def add($ev; $c; $group): if ([.hooks[$ev][]?.hooks[]?.command] | index($c)) != null then .
     else .hooks[$ev] = ((.hooks[$ev] // []) + [$group + {hooks: [{type: "command", command: $c, timeout: 30}]}]) end;
-  def stale($c): ($c | test("(check-readiness|context-nudge|auto-clear)\\.sh\"( --prompt| --started)?$|/claude/global/scratch\\.sh\" sweep$|/claude/global/delete-guard\\.sh\" hook$")) and ([$s, $p, $n, $k, $ks, $w, $g] | index($c)) == null;
+  def stale($c): ($c | test("(check-readiness|context-nudge|auto-clear)\\.sh\"( --prompt| --started)?$|/claude/global/scratch\\.sh\" sweep$|/claude/global/delete-guard\\.sh\" (lint-)?hook$")) and ([$s, $p, $n, $k, $ks, $w, $g, $l] | index($c)) == null;
   "Bash|PowerShell|Monitor|Edit|Write|NotebookEdit" as $tools
   # An older installation has another matcher: that entry goes, the new one comes.
   | (if .hooks.PreToolUse then .hooks.PreToolUse |= (map(if .matcher == $tools then . else .hooks |= map(select(.command != $g)) end) | map(select(.hooks | length > 0))) else . end)
   | .hooks |= (if . == null then . else map_values(map(.hooks |= map(select(stale(.command // "") | not))) | map(select(.hooks | length > 0))) end)
-  | add("SessionStart"; $s; {}) | add("UserPromptSubmit"; $p; {}) | add("PostToolUse"; $n; {matcher: "*"})
+  | add("SessionStart"; $s; {}) | add("UserPromptSubmit"; $p; {}) | add("PostToolUse"; $n; {matcher: "*"}) | add("PostToolUse"; $l; {matcher: "Edit|Write"})
   | add("Stop"; $k; {}) | add("SessionStart"; $ks; {}) | add("SessionStart"; $w; {})
   | (if ([.hooks.PreToolUse[]?.hooks[]?.command] | index($g)) != null then . else .hooks.PreToolUse = ((.hooks.PreToolUse // []) + [{matcher: $tools, hooks: [{type: "command", command: $g, timeout: 30}]}]) end)
   | add("UserPromptSubmit"; $g; {})' "$settings" | tr -d '\r')

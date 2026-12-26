@@ -10,7 +10,7 @@ Machine checks that every Lodestar project must pass. The rules are in
 | `user-path.ps1` | tool | Windows: puts a folder first in the user `PATH`; called by `setup-machine.sh` |
 | `self-hosted-runner.sh` | tool | Linux/WSL: runs a private repo's CI on this machine when GitHub minutes run out ([guide](setup-guide.md#optional-run-ci-on-this-machine)) |
 | `VERSION` | tool | Template version, recorded in each project's `.ai/enforcement.json` |
-| `agents/claude/` | [managed] | Claude Code hooks, `settings.json`, `doctor.sh`; `global/` holds the machine-wide reminder and `scratch.sh` (scratch folders with a 7-day trash) |
+| `agents/claude/` | [managed] | Claude Code hooks, `settings.json`, `doctor.sh`; `global/` holds the machine-wide reminder and `scratch.sh` (scratch folders with a 7-day trash), `delete-guard.sh` (blocks deletes outside them where it is on, and lints deletes in scripts) and `scratch-report.sh` (weekly list of files agents left behind) |
 | `agents/codex/` | [managed] | Codex project adapter/configuration and global installers that run shared Lodestar checks |
 | `github/ci.yml` | [managed] | GitHub Actions workflow; calls only `make`. Runs on PRs (a newer push cancels the older run; Markdown-only PRs skip setup and verify) and weekly on main when main changed; not on every merge, to save private-repo minutes |
 | `stacks/<lang>/` | [project] | Starting `Makefile`, `.gitignore`, deps for one language |
@@ -54,7 +54,8 @@ bash /path/to/lodestar-harness/enforcement/agents/codex/global/install.sh
 Global installation registers session-start readiness/maintenance, per-prompt
 readiness and post-tool context reminders; for Claude also the session-start
 sweep of `scratch.sh`, which deletes scratch folders 7 days after they went to
-the trash. Claude uses `~/.claude/settings.json`;
+the trash, and the delete guard with its lint (both silent in a project where
+`delete-guard.sh on` was not run). Claude uses `~/.claude/settings.json`;
 Codex uses `<CODEX_HOME>/hooks.json`. The machine setup command installs Codex
 instructions and hooks in both the default and active homes. Existing Orca
 hooks and unrelated settings are preserved. Changed configuration is backed
