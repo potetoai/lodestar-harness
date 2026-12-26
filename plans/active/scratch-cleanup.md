@@ -666,6 +666,7 @@ changes the folder is not seen, because blocking it would stop
 | 2026-12-25 | Phase 2a: a leading `cd` also counts before `;` or a line break; replay 1057 of 16,788 blocked (6%); review of 4bdd304 found 1 MAJOR, 3 MINOR, fixed with tests | #284 |
 | 2026-12-26 | Phase 2a fix: the guard never saw its input in a real session (`/dev/stdin` cannot be opened on a socket), so it blocked nothing since the pilot began; fixed with tests; the guard is live since then | #285 |
 | 2026-12-26 | Phase 2b: criteria EX1 to EX12 written; critic runs 1 to 3 found 5 BLOCKER and 15 MAJOR, all fixed | |
+| 2026-12-26 | Phase 2b: failing tests, then built; review of da345d2 found 3 MAJOR, 7 MINOR, fixed with tests; replay 1126 of 17,783 blocked (6%) | |
 
 ## Decision log
 
