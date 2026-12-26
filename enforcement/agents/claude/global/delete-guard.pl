@@ -1,7 +1,7 @@
 #!/usr/bin/env perl
 # The reader behind delete-guard.sh. It lets few, literal forms pass and blocks
 # the rest; whatever it cannot read is blocked too. "DG" numbers are the
-# criteria in plans/active/scratch-cleanup.md, section 4.
+# criteria in plans/active/scratch-cleanup.md, section 4; "EX" those of phase 2b.
 use strict;
 use warnings;
 use Cwd ();
@@ -12,6 +12,7 @@ my $fold = $win || $^O eq 'darwin'; # letter case does not matter
 my $home = $ENV{HOME} // '';
 my $inbox = $ENV{LODESTAR_INBOX} // "$home/.lodestar";
 my $state = "$inbox/delete-guard";
+my %caller_env = %ENV; # for the command of "make"
 delete @ENV{grep { /^GIT_/ } keys %ENV};
 $ENV{GIT_OPTIONAL_LOCKS} = 0;
 
@@ -316,6 +317,7 @@ sub turn_off {
 my ($cwd, $replay, $saved_ok, $dry, $depends) = ('', 0, 0, 0, 0);
 our ($session, $own_why, $project_dir, $git_env, $led) = ('', '', '', 0, 0);
 our ($mode, $base, $first, $wrote_elsewhere, $raw) = ('', undef, 0, 0, '');
+our ($in_make, $named) = (0, 0); # in the command of "make"; the call names one of the guard's files
 my (@bad, %want);
 # In the modes "text" and "remote" the command is only looked at for covered
 # forms: every one counts, wherever it points.
@@ -393,7 +395,7 @@ sub do_rm {
       return only_first('rm') if $loose;
       $why ||= 'it is not in a scratch folder of this session';
     }
-    return bad('rm', "$w->{v}: $why", $why =~ /literal/ ? $LITERAL : '');
+    return bad('rm', "$w->{v}: $why", $why =~ /literal/ ? $LITERAL : defined $p && !$w->{glob} ? drop_hint($p) : '');
   }
 }
 # replaces <path>: what writing there would lose: '' nothing, else why.
@@ -431,6 +433,7 @@ sub do_copy {
   my @own_src = $name eq 'mv' && defined $p && !$replay ? grep { my ($ok) = own_word($_, 't'); !$ok } @o : ();
   if ($name eq 'mv') {
     return bad('mv', "$to->{v}: $why", $LITERAL) unless defined $p;
+    return bad('mv', 'inside "make" it would record files that were there before as made by the command', 'Use cp, or let the command write the file itself.') if $in_make && @own_src;
     for (@o) { my ($s) = path_of($_, 1); return bad('mv', 'it moves the records of the guard or of the scratch folders') if defined $s && records($s) && !own('f', $s) }
     if (@own_src && grep { in_or_is(key($p), $_) } @roots) { return bad('mv', 'only own scratch may be moved into a scratch folder; for other files ask the owner with a list') }
     if ($win && !$dry && !$replay) {
@@ -549,6 +552,7 @@ sub do_git {
     return if $saved_ok;
     return bad('git rm', 'deleting a file needs the approval of the owner, also when git holds it');
   }
+  if ($sub eq 'stash' && $in_make && @a && ($a[0]{dyn} || $a[0]{v} =~ /^(pop|apply)$/)) { return bad("git stash $a[0]{v}", 'inside "make" it would record stashed files as made by the command', 'Give it a call of its own, without make.') }
   if ($sub eq 'stash') { bad("git stash $a[0]{v}", 'the stashed work is lost') if @a && $a[0]{v} =~ /^(drop|clear)$/; return }
   if ($sub eq 'worktree') {
     return unless @a && $a[0]{v} eq 'remove'; shift @a;
@@ -650,6 +654,9 @@ sub do_git {
 }
 
 # --- text for another program -----------------------------------------------------
+my $GUARD = qr/(?<![\w-])delete-guard\.(?:sh|pl)(?![\w-])/i;
+my $GUARD_FILE = qr{(?:^|[/\\])delete-guard\.(sh|pl)$}i;
+my $RUNS = qr/\b(?:subprocess|system|popen|spawn\w*|exec\w*|child_process|fork|runpy|qx|require|check_\w+|do)\b|`/i; # code that starts a program
 my $WORDS = qr/(?<![\w.\$-])(?:rm|mv|cp|ln|tee|unlink|shred|truncate)(?![\w-])/;
 my $REMOTE = qr/(?<![\w.\$-])(?:rm|unlink|shred|truncate)(?![\w-])|\s-delete\b/;
 my $CODE = qr/rmtree|os\.remove|os\.unlink|\.unlink\(|rmSync|unlinkSync|\.rm\(|fs\.unlink\(|rmdirSync/;
@@ -659,16 +666,17 @@ my $CMD = qr/(?<![\w.\$-])(?:del|erase|move|copy|(?:rd|rmdir)\b[^&|]*\/s)(?![\w-
 my $CMD_START = qr/(?:^|[&|(\n]|\b(?:do|else)\s|\b(?:if|start)\s(?:[^&|\n]*\s)?|\/[ckr]\s)\s*["'\@]*(?:call\s+)?(?:(?:del|erase|move|copy)(?![\w-])|(?:rd|rmdir)\b[^&|]*\/s(?![\w-]))/i;
 sub looks { # covered forms in a shell text, in mode "text" or "remote"
   my ($text, $m) = @_;
-  my @keep = @bad; my ($c) = do { local ($mode, $raw) = ($m, $raw); my $l = eval { Reader->new($text)->run }; $l ? do { judge($l); scalar(@bad) > @keep } : $text =~ /\bgit\b.*\b(clean|reset|checkout|restore|switch|stash|worktree|rm)\b|\s-delete\b/s };
+  my @keep = @bad; my ($c) = do { local ($mode, $raw) = ($m, $raw); my $l = eval { Reader->new($text)->run }; $l ? do { judge($l); scalar(@bad) > @keep } : $text =~ /\bgit\b.*\b(clean|reset|checkout|restore|switch|stash|worktree|rm)\b|\s-delete\b/s || $m ne 'remote' && $text =~ $GUARD };
   @bad = @keep; $c;
 }
 sub text { # text <form> <language> <text>
   my ($form, $lang, $t) = @_;
-  my $hit = $lang eq 'code' ? $t =~ $CODE : $lang eq 'cmd' ? $t =~ $CMD_START || $t =~ $WORDS || looks($t, 'text')
+  my $guard = $t =~ $GUARD; # EX6
+  my $hit = $guard && ($lang eq 'code' ? $t =~ $RUNS : $lang eq 'pwsh') ? 1 : $lang eq 'code' ? $t =~ $CODE : $lang eq 'cmd' ? $t =~ $CMD_START || $t =~ $WORDS || looks($t, 'text')
     : $lang eq 'pwsh' ? pwsh_hit($t) || $t =~ $WORDS : $lang eq 'remote' ? $t =~ $REMOTE || looks($t, 'remote') : $t =~ $WORDS || looks($t, 'text');
   return unless $hit;
   return bad($form, 'it deletes on another machine or in a container', 'The owner runs such a delete; give them the exact command.') if $lang eq 'remote';
-  bad($form, 'it hands another program text that can delete or overwrite, and the guard does not read that');
+  bad($form, 'it hands another program text that can delete or overwrite, and the guard does not read that', $guard ? 'Run delete-guard.sh directly, as a command of its own.' : '');
 }
 sub inner_code { # the code in each $( ) of a PowerShell string; an open one counts to the end
   my $s = shift; my @c;
@@ -728,8 +736,44 @@ sub shell_args { # what follows the flags of a shell; before it: is there a -c, 
   return ($c, $s, @w);
 }
 sub covered_words { my @w = @_; my @keep = @bad; { local ($mode, $raw) = ('text', $raw); run_words({ words => \@w, redirs => [], docs => [] }, @w) } my $hit = @bad > @keep; @bad = @keep; $hit }
+# script_at <is it perl> <words after the name>: the place of the script that a
+# shell or perl runs (-1: none), and whether it only checks the syntax.
+sub script_at {
+  my ($perl, @w) = @_; my ($i, $check) = (0, 0);
+  for (; $i < @w; $i++) {
+    my $v = $w[$i]{v}; last if $v !~ /^[-+]./;
+    if ($v eq '--') { $i++; last }
+    if ($perl) { next if $v =~ /^-[Mm]/; return (-1, 0) if $v =~ /^-[a-zA-Z0-9]*[eE]$/; $check = 1 if $v =~ /^-[a-zA-HJ-Z0-9]*c/; $i++ if $v eq '-I'; next }
+    if ($v =~ /^--/) { $i++ if $v =~ /^--(rcfile|init-file)$/; next }
+    return (-1, 0) if $v =~ /^-\w*[cs]/; $check = 1 if $v =~ /^-\w*n/; $i += ($v =~ tr/oO//);
+  }
+  return ($i < @w ? $i : -1, $check);
+}
+# guard_run <pipe> <words>: does this run the guard's own script? Then it was
+# judged here (EX6): only the commands of an agent pass, and only when run
+# directly; "hook" and "prompt" could play the owner's typed line.
+my $MINE = qr/^(make|drop|allow|exceptions|forget|ask|move|on|replay)$/;
+sub guard_run {
+  my ($c, @w) = @_; return 0 if $mode eq 'remote' || !$named;
+  my $n = name_of($w[0]); my ($at, $check) = (0, 0);
+  if ($SHELL{$n} || $n eq 'perl') { ($at, $check) = script_at($n eq 'perl', @w[1 .. $#w]); return 0 if $at < 0; $at++ }
+  elsif ($n eq 'source' || $n eq '.') { return 0 if @w < 2; $at = 1 }
+  my ($s, @a) = @w[$at .. $#w];
+  if ($s->{dyn} || $at && $s->{m} =~ /\{\}/) { bad('delete-guard', "$s->{v}: the call names the guard's own script, and what it runs here is not literal", 'Write the script path out.'); return 1 }
+  return 0 unless $s->{v} =~ $GUARD_FILE;
+  return 1 if $check;
+  my $how = 'Run it as: bash <full path>/delete-guard.sh make, drop, allow, exceptions, forget, ask or move.';
+  if (lc $1 eq 'pl' || $n eq 'source' || $n eq '.' || $n eq 'perl') { bad('delete-guard', "the guard's own files run only through delete-guard.sh", $how); return 1 }
+  if ($mode) { bad('delete-guard', "the guard's own script must be run directly, not by another program", $how); return 1 }
+  if (!@a || $a[0]{dyn} || $a[0]{v} !~ $MINE) { bad('delete-guard', 'only the runtime and the owner use this part of the guard', $how); return 1 }
+  if ($a[0]{v} eq 'make') { # its command is read as one of its own, not the first (DG8)
+    shift @a while @a && ($a[0]{dyn} || $a[0]{v} ne '--'); shift @a;
+    local ($first, $in_make) = (0, 1); run_words($c, @a) if @a;
+  }
+  return 1;
+}
 sub run_words { # the program and its arguments; $c carries heredocs and the pipe
-  my ($c, @w) = @_; @w = unwrap(@w); return unless @w;
+  my ($c, @w) = @_; @w = unwrap(@w); return unless @w; return if guard_run($c, @w);
   my $n = name_of($w[0]); my @a = @w[1 .. $#w];
   my $stdin = sub { my @t = map { $_->{body} } @{$c->{docs}}; my $p = $c->{pipe}; while (ref $p) { push @t, map({ $_->{body} } @{$p->{docs}}), rest(@{$p->{words}}); $p = $p->{pipe} } join "\n", @t };
   return if $mode eq 'remote' && $n =~ /^(mv|cp|ln|tee)$/;
@@ -747,6 +791,7 @@ sub run_words { # the program and its arguments; $c carries heredocs and the pip
   }
   if ($n eq 'xargs' || $n eq 'parallel') {
     my @r = after_flags($n eq 'xargs' ? 'InLPsdEa' : 'jNnIaSX', @a);
+    return bad($n, 'it can run the guard\'s own script') if $named && @r && $SHELL{name_of($r[-1])};
     return bad($n, 'it runs a command that can delete or overwrite') if covered_words(@r) || $n eq 'parallel' && rest(@r) =~ $WORDS;
     return;
   }
@@ -754,9 +799,9 @@ sub run_words { # the program and its arguments; $c carries heredocs and the pip
   return do { bad('robocopy', 'this flag deletes files') if grep { $_->{v} =~ m{^/+(mir|purge|move|mov)$}i } @a } if $n eq 'robocopy';
   return do_git(@a) if $n eq 'git';
   my ($has_c, $has_s, @s) = $SHELL{$n} ? shell_args(@a) : (0, 0);
-  my ($script) = $SHELL{$n} ? @s : $w[0]{v} =~ m{(scratch|delete-guard)\.sh$} ? ($w[0]) : ();
-  if ($script && !$script->{dyn} && $script->{v} =~ m{(^|[/\\])(scratch|delete-guard)\.sh$} && !$has_c) {
-    return if $2 eq 'delete-guard'; my $i = 0; $i++ while $i < @w && $w[$i] != $script;
+  my ($script) = $SHELL{$n} ? @s : $w[0]{v} =~ m{scratch\.sh$} ? ($w[0]) : ();
+  if ($script && !$script->{dyn} && $script->{v} =~ m{(^|[/\\])scratch\.sh$} && !$has_c) {
+    my $i = 0; $i++ while $i < @w && $w[$i] != $script;
     my @r = @w[$i + 1 .. $#w]; return unless @r && $r[0]{v} eq 'run';
     shift @r while @r && $r[0]{v} ne '--'; shift @r; local $first = 0; return run_words($c, @r);
   }
@@ -775,6 +820,7 @@ sub run_words { # the program and its arguments; $c carries heredocs and the pip
     my $t = $stdin->(); for my $i (0 .. $#a) { $t .= "\n$a[$i + 1]{v}" if $a[$i]{v} =~ /^-[a-zA-Z]*[cep]$|^--(eval|print)$/ && $a[$i + 1] }
     return text($n, 'code', $t);
   }
+  if ($n eq 'perl' && $named) { my $t = join "\n", map({ $_->{v} } @a), $stdin->(); return bad('perl', "its code can run the guard's own script") if (script_at(1, @a))[0] < 0 && $t =~ $GUARD && $t =~ $RUNS; return }
   if ($n eq 'ssh') { my @r = after_flags('BbcDEeFIiJLlmOopQRSWw', @a); shift @r; return text('ssh', 'remote', rest(@r) . "\n" . $stdin->()) }
   if ($n eq 'adb') { my ($i) = grep { $a[$_]{v} eq 'shell' } 0 .. $#a; return defined $i ? text('adb shell', 'remote', rest(@a[$i + 1 .. $#a])) : undef }
   if ($n =~ /^((docker|podman)(-compose)?|kubectl)$/) {
@@ -784,6 +830,7 @@ sub run_words { # the program and its arguments; $c carries heredocs and the pip
     return text("$n $a[$i]{v}", 'remote', rest(@r) . "\n$t");
   }
   return if $n =~ /^(echo|printf|grep|egrep|fgrep|rg|man|which|type|help|whatis|tldr|pgrep|pkill|test|\[|\[\[)$/;
+  if ($named) { for my $i (0 .. $#a) { return bad($n, "it runs the guard's own script, which must be run directly") if name_of($a[$i]) =~ /^(bash|sh|zsh|dash|ksh|perl)$/ && $a[$i + 1] && $a[$i + 1]{v} =~ $GUARD_FILE } }
   # rm as the subcommand of another program is not our rm.
   for my $i (0 .. $#a) {
     next unless $a[$i]{m} eq 'rm';
@@ -805,16 +852,22 @@ sub judge { # judge <commands of read_shell>
     }
     $first = $n++ == 0 && $c->{depth} == 0 && !$c->{pipe} && !grep { $_->{sub} } @w;
     run_words($c, @w) if @w;
-    $base = undef if $name eq 'eval'; # it can change the folder
-    next if $mode;
-    do_write($_->{op} =~ />>/ ? '>>' : '>', $_->{w}, $_->{op} eq '>>') for @{$c->{redirs}};
+    if (!$mode) { do_write($_->{op} =~ />>/ ? '>>' : '>', $_->{w}, $_->{op} eq '>>') for @{$c->{redirs}} }
+    $base = undef if $name eq 'eval'; # it can change the folder, but its own redirect opens before that (EX11)
   }
 }
-# read_call <tool> <text>: fills @bad. Two passes, so scratch.sh is asked once.
+# has_word <text>: the word check of delete-guard.sh, for a call too large for it (EX9).
+sub has_word {
+  my $t = shift; $t =~ s/\d?>\s?(?:\/dev\/null|\$null|&[12])//g; (my $u = $t) =~ s/["'\\]//g; $t =~ s/["'\\]/ /g;
+  return "$u $t" =~ /(?<!>)>(?!>)|(?<![a-z0-9_])(?:rm|mv|cp|ln|tee|unlink|unlinkSync|shred|truncate|rmtree|rmSync|rmdirSync|remove|del|erase|rd|rmdir|robocopy|move|copy|cmd|powershell|pwsh)(?![a-z0-9_])|-delete|--del|delete-guard|git.*[^a-z](?:clean|worktree|stash|reset|checkout|switch|restore|merge|rebase|cherry-pick|pull)(?![a-z])/i;
+}
+# read_call <tool> <text> <large>: fills @bad. Two passes, so scratch.sh is asked once.
 sub read_call {
-  my ($tool, $t) = @_; @bad = (); $raw = $t; $depends = 0; $mode = ''; $t =~ s/\r\n/\n/g;
+  my ($tool, $t, $large) = @_; @bad = (); $named = $t =~ $GUARD ? 1 : 0; $in_make = 0; $raw = $t; $depends = 0; $mode = ''; $t =~ s/\r\n/\n/g;
+  if ($tool eq 'PowerShell' && $named) { bad('PowerShell', "it names the guard's own script, which the guard does not read in PowerShell", 'Use the Bash tool for delete-guard.sh.'); return }
   if ($tool eq 'PowerShell') { bad('PowerShell', 'a form that can delete or overwrite; the guard reads none in PowerShell', 'Use the Bash tool, or the Write tool for a file.') if pwsh_hit($t); return }
   my $list = eval { Reader->new($t)->run };
+  if (!$list && $large && !has_word($t)) { return }
   if (!$list) { bad('unreadable', 'the guard cannot split this command (an open quote?), and it holds a word that can delete or overwrite'); return }
   $list = [@$list]; $base = $cwd;
   if (!$replay) { $dry = 1; $main::led = 0; judge($list); $dry = 0; @bad = (); $base = $cwd; scratch(sort keys %want) if %want }
@@ -822,7 +875,8 @@ sub read_call {
 }
 
 # --- the hook ---------------------------------------------------------------------
-sub hook {
+sub hook { # hook [big]: big when delete-guard.sh did not look for covered words
+  my $large = ($_[0] // '') eq 'big';
   my $in = do { local $/; <STDIN> } // ''; $in =~ s/\r\n/\n/g;
   my ($event, $tool, $dir, $sess, $file, $text) = split /\x1f/, $in, 6; exit 1 unless defined $text && $tool ne '';
   $session = $sess; $cwd = posix($dir ne '' ? $dir : Cwd::getcwd());
@@ -834,7 +888,7 @@ sub hook {
   if ($tool =~ /^(Edit|Write|NotebookEdit)$/) {
     $file = posix($file); $file = "$cwd/$file" unless $file =~ m{^/}; $raw = "$tool $file";
     bad($tool, 'it changes the records of the guard or of the scratch folders, and only their scripts do that') if records($file) eq 'in';
-  } else { read_call($tool, $text) }
+  } else { read_call($tool, $text, $large) }
   exit 1 if $git_failed;
   if (!@bad) { print 'PASS'; return }
   my $m = "BLOCKLodestar delete guard: nothing was run.\n"; my %seen; my $n = 0;
@@ -848,10 +902,10 @@ sub hook {
 # --- approval lists -------------------------------------------------------------------
 sub list_file { "$state/lists/$_[0]" }
 sub read_list { # status, time, items
-  my $t = slurp(list_file($_[0])) // return; my ($head, @l) = split /\n/, $t; my ($s, $at) = split /\t/, $head;
-  return { status => $s, time => $at, items => [map { my @f = split /\t/, $_, 7; { path => $f[0], kind => $f[1], size => $f[2], mtime => $f[3], count => $f[4], digest => $f[5], reason => $f[6] } } @l] };
+  my $t = slurp(list_file($_[0])) // return; my ($head, @l) = split /\n/, $t; my ($s, $at, $type, $co, $id) = split /\t/, $head;
+  return { status => $s, time => $at, type => $type // 'delete', checkout => $co, id => $id, items => [map { my @f = split /\t/, $_, 7; { path => $f[0], kind => $f[1], size => $f[2], mtime => $f[3], count => $f[4], digest => $f[5], reason => $f[6] } } @l] };
 }
-sub write_list { my ($c, $l) = @_; put(list_file($c), join '', "$l->{status}\t$l->{time}\n", map { join("\t", @$_{qw(path kind size mtime count digest reason)}) . "\n" } @{$l->{items}}) }
+sub write_list { my ($c, $l) = @_; put(list_file($c), join '', join("\t", $l->{status}, $l->{time}, ($l->{type} // 'delete') eq 'allow' ? ('allow', $l->{checkout}, $l->{id}) : ()) . "\n", map { join("\t", @$_{qw(path kind size mtime count digest reason)}) . "\n" } @{$l->{items}}) }
 sub too_old { my $l = shift; ($l->{time} // '') !~ /^\d+$/ || $l->{time} > time + 60 || time - $l->{time} >= 604800 }
 # look <path>: kind, size, time, number of files and a digest of all of them; or why not.
 sub look {
@@ -904,32 +958,70 @@ sub in_git {
   my ($t, $rc) = git($d, 'ls-files', '--', $n); return 'not in git' if $rc || $t eq '';
   my ($o) = git($d, 'status', '--porcelain', '--ignored', '--', $n); return $o eq '' ? 'saved in git' : 'partly not in git';
 }
-sub ask {
-  my $file = shift // die "usage: delete-guard.sh ask <file>\n"; my $t = slurp(posix($file)) // die "cannot read $file\n"; load_roots();
-  my (@items, @err, %seen); my $n = 0;
+# literal <path>: the path in one spelling, or undef and why it is not one.
+sub literal {
+  my $p = shift // '';
+  return (undef, 'is not literal (a full path without variables, wildcards, . or ..)') if $p =~ /[\$`*?{}]/ || $p =~ m{(^|[/\\])\.\.?([/\\]|$)};
+  my $q = posix($p); return (undef, 'is not a full path') if $q !~ m{^/} || $q =~ /[[:cntrl:]]/;
+  $q =~ s{(?<=.)/+}{/}g; $q =~ s{(?<=.)/$}{}; return ($q, '');
+}
+# read_items <file> <check>: the lines "path<tab>reason". The check gets a path
+# and returns why it cannot be listed, and what is there now. Ends on any error.
+sub read_items {
+  my ($file, $check) = @_; my $t = slurp(posix($file)) // die "cannot read $file\n"; my (@items, @err, %seen); my $n = 0;
   for (split /\n/, $t) {
     next unless /\S/; $n++; my ($p, $reason) = split /\t/, $_, 2; $reason //= ''; $reason =~ s/[[:cntrl:]]+/ /g; $reason =~ s/^\s+|\s+$//g;
     my $say = sub { push @err, "item $n, $p: $_[0]" };
     if ($reason eq '') { $say->('has no reason'); next }
-    if ($p =~ /[\$`*?{}]/ || $p =~ m{(^|[/\\])\.\.([/\\]|$)}) { $say->('is not literal (a full path without variables, wildcards or ..)'); next }
-    my $q = posix($p); if ($q !~ m{^/} || $q =~ /[[:cntrl:]]/) { $say->('is not a full path'); next }
-    $q =~ s{(?<=.)/+$}{}; my $k = key($q, 1); if ($seen{$k}) { $say->("is there twice, see item $seen{$k}"); next }
+    my ($q, $no) = literal($p); if (!defined $q) { $say->($no); next }
+    my $k = key($q, 1); if ($seen{$k}) { $say->("is there twice, see item $seen{$k}"); next }
     for (sort keys %seen) { $say->("is inside item $seen{$_}, or holds it") if in_or_is($k, $_) || in_or_is($_, $k) }
-    $seen{$k} = $n; my $l = look($q); my $why = refuse($q, $l); if ($why ne '') { $say->($why); next }
+    $seen{$k} = $n; my ($why, $l) = $check->($q); if ($why ne '') { $say->($why); next }
     push @items, { %$l, path => $q, reason => $reason };
   }
   push @err, 'the list is empty' unless $n;
   if (@err) { print STDERR "delete-guard.sh: no code was made.\n", map { "- $_\n" } @err; exit 1 }
-  my @c = split //, 'abcdefghjkmnpqrstuvwxyz23456789'; my $code;
-  do { open(my $h, '<:raw', '/dev/urandom') or die "no random numbers\n"; read $h, my $b, 32; $code = join '', map { $c[ord($_) % @c] } split //, substr($b, 0, 6) } while -e list_file($code);
-  write_list($code, { status => 'open', time => time, items => \@items }); $n = 0;
+  return @items;
+}
+sub random_bytes { open(my $h, '<:raw', '/dev/urandom') or die "no random numbers\n"; (read($h, my $b, $_[0]) // 0) == $_[0] or die "no random numbers\n"; $b }
+sub new_code { my @c = split //, 'abcdefghjkmnpqrstuvwxyz23456789'; my $code; do { $code = join '', map { $c[ord($_) % @c] } split //, random_bytes(6) } while -e list_file($code); $code }
+sub ask {
+  my $file = shift // die "usage: delete-guard.sh ask <file>\n"; load_roots();
+  my @items = read_items($file, sub { my $l = look($_[0]); (refuse($_[0], $l), $l) }); my $code = new_code(); my $n = 0;
+  write_list($code, { status => 'open', time => time, items => \@items });
   print "Delete list $code. Approved items go to the trash and can be restored for 7 days.\n";
   for (@items) { $n++; printf "%3d. %s\n     %s, %s, %d %s, %s. Reason: %s\n", $n, show($_->{path}), $_->{kind}, human($_->{size}), $_->{count}, $_->{count} == 1 ? 'file' : 'files', in_git($_->{path}, $_), $_->{reason} }
   print "Show the owner this whole list. To approve all of it, the owner types this, alone on a line: xóa $code (or in English: delete $code)\nThen run: bash $self_dir/delete-guard.sh move $code\n";
 }
+# to_trash <title> <code for the log> <items>: renames each into a scratch
+# folder of its drive and puts that in the trash. Returns what to print, what
+# failed, and the items that moved.
+sub to_trash {
+  my ($title, $code, @items) = @_; my (%by, @fail, @done, @all); push @{$by{root_for($_->{path})}}, $_ for @items;
+  for my $root (sort keys %by) {
+    my @it = @{$by{$root}}; my ($o, $rc) = do { local $ENV{LODESTAR_SCRATCH_ROOT} = $root; capture('bash', "$self_dir/scratch.sh", 'new', 'approved-delete') };
+    $o =~ s/[\r\n]+$//; my $dir = posix($o);
+    if ($rc || !-d $dir) { push @fail, map { show($_->{path}) . ': no scratch folder could be made' } @it; next }
+    my ($id) = $dir =~ m{([^/]+)$}; my $n = 0; my @moved;
+    $_->{to} = sprintf('%d-%s', ++$n, $_->{path} =~ m{([^/]+)$}) for @it;
+    if (open(my $h, '>', "$dir/lodestar-delete-list.txt")) { print $h "$title Name here, original path, reason:\n", map { "$_->{to}\t" . show($_->{path}) . "\t$_->{reason}\n" } @it; close $h }
+    else { push @fail, map { show($_->{path}) . ': the list of original paths could not be written; it stays where it was' } @it; next }
+    for (@it) {
+      if (!there("$dir/$_->{to}") && rename $_->{path}, "$dir/$_->{to}") { push @moved, $_; push @all, $_ }
+      else { push @fail, show($_->{path}) . ": could not be moved ($!); it stays where it was" }
+    }
+    if (open(my $h, '>>', "$state/moves.log")) { my @t = localtime; printf $h "%04d-%02d-%02d %02d:%02d\t%s\t%s\t%s\t%s\n", $t[5] + 1900, $t[4] + 1, @t[3, 2, 1], show($_->{path}), $_->{reason}, $code, $id for @moved; close $h }
+    (undef, $rc) = capture('bash', "$self_dir/scratch.sh", 'done', $id);
+    push @done, "in the trash for 7 days: $id (" . join(', ', map { show($_->{path}) } @moved) . ")\n  to bring it back: bash $self_dir/scratch.sh restore $id" if @moved && !$rc;
+    push @fail, "the folder $id holds " . join(', ', map { show($_->{path}) } @moved) . ', but could not go to the trash; run scratch.sh done ' . $id if $rc;
+  }
+  return (\@done, \@fail, @all);
+}
+sub finish_move { my ($done, $fail) = @_; print map { "$_\n" } @$done; print STDERR "delete-guard.sh: not all was moved.\n", map { "- $_\n" } @$fail if @$fail; exit(@$fail ? 1 : 0) }
 sub move_list {
   my $code = shift // ''; die "usage: delete-guard.sh move <code>\n" unless $code =~ /^[a-z0-9]+$/; load_roots();
   my $l = read_list($code) // die "unknown code $code; nothing was moved\n";
+  die "$code is an exception list, not a delete list; nothing was moved\n" if $l->{type} ne 'delete';
   die "the list $code was used already; nothing was moved\n" if $l->{status} eq 'used';
   die "the list $code is older than 7 days; nothing was moved. Make a new one with ask\n" if too_old($l);
   die "the owner has not approved $code; nothing was moved. The owner types: xóa $code (or: delete $code)\n" if $l->{status} ne 'approved';
@@ -941,25 +1033,179 @@ sub move_list {
   }
   if (@changed) { print STDERR "delete-guard.sh: nothing was moved. Make a new list with ask.\n", map { "- $_\n" } @changed; exit 1 }
   $l->{status} = 'used'; write_list($code, $l);
-  my (%by, @fail, @done); push @{$by{root_for($_->{path})}}, $_ for @{$l->{items}};
-  for my $root (sort keys %by) {
-    my @it = @{$by{$root}}; my ($o, $rc) = do { local $ENV{LODESTAR_SCRATCH_ROOT} = $root; capture('bash', "$self_dir/scratch.sh", 'new', 'approved-delete') };
-    $o =~ s/[\r\n]+$//; my $dir = posix($o);
-    if ($rc || !-d $dir) { push @fail, map { show($_->{path}) . ': no scratch folder could be made' } @it; next }
-    my ($id) = $dir =~ m{([^/]+)$}; my $n = 0; my @moved;
-    $_->{to} = sprintf('%d-%s', ++$n, $_->{path} =~ m{([^/]+)$}) for @it;
-    if (open(my $h, '>', "$dir/lodestar-delete-list.txt")) { print $h "Approved with the code $code. Name here, original path, reason:\n", map { "$_->{to}\t" . show($_->{path}) . "\t$_->{reason}\n" } @it; close $h }
-    else { push @fail, map { show($_->{path}) . ': the list of original paths could not be written; it stays where it was' } @it; next }
-    for (@it) {
-      if (!there("$dir/$_->{to}") && rename $_->{path}, "$dir/$_->{to}") { push @moved, $_ }
-      else { push @fail, show($_->{path}) . ": could not be moved ($!); it stays where it was" }
-    }
-    if (open(my $h, '>>', "$state/moves.log")) { my @t = localtime; printf $h "%04d-%02d-%02d %02d:%02d\t%s\t%s\t%s\t%s\n", $t[5] + 1900, $t[4] + 1, @t[3, 2, 1], show($_->{path}), $_->{reason}, $code, $id for @moved; close $h }
-    (undef, $rc) = capture('bash', "$self_dir/scratch.sh", 'done', $id);
-    push @done, "in the trash for 7 days: $id (" . join(', ', map { show($_->{path}) } @moved) . ")\n  to bring it back: bash $self_dir/scratch.sh restore $id" if @moved && !$rc;
-    push @fail, "the folder $id holds " . join(', ', map { show($_->{path}) } @moved) . ', but could not go to the trash; run scratch.sh done ' . $id if $rc;
+  finish_move(to_trash("Approved with the code $code.", $code, @{$l->{items}}));
+}
+
+# --- the exception list (EX1 to EX8) ------------------------------------------------------
+# An entry and a record are one file each, named by the path. The entry holds a
+# random mark that its record repeats, so a record never outlives its entry.
+sub no_place { "$_[0], so exceptions do not work here. Use a scratch folder: bash $self_dir/scratch.sh new <name>\n" }
+# checkout_of <folder>: the worktree it lies in: top, key, and the repository id ('' without one).
+sub checkout_of {
+  my $dir = shift; my ($top, $rc) = git($dir, 'rev-parse', '--show-toplevel'); chomp $top;
+  die no_place('git cannot read a checkout here') if $rc || $top eq '' || $top =~ /[[:cntrl:]]/;
+  $top = posix($top); my $k = key($top);
+  for ($home, $ENV{USERPROFILE} ? posix($ENV{USERPROFILE}) : ()) { die no_place('this repository is or holds the home folder') if $k eq '' || in_or_is(key($_), $k) }
+  (my $common, $rc) = git($top, 'rev-parse', '--git-common-dir'); chomp $common; die no_place('git cannot read a checkout here') if $rc || $common eq '';
+  $common = posix($common); $common = "$top/$common" unless $common =~ m{^/};
+  my $id = slurp("$common/lodestar-id") // ''; $id = $id =~ /\A([0-9a-f]{32})\n\z/ ? $1 : '';
+  return { top => $top, key => $k, id => $id, file => "$common/lodestar-id" };
+}
+sub make_id {
+  my $co = shift; return if $co->{id} ne ''; my $new = "$co->{file}.new.$$"; my $id = unpack 'H*', random_bytes(16);
+  open(my $h, '>', $new) or die "cannot write $new\n"; print $h "$id\n"; close $h or die "cannot write $new\n";
+  # Of two at once one wins; a damaged file is replaced.
+  if (there($co->{file}) ? rename($new, $co->{file}) : link($new, $co->{file}) || !there($co->{file}) && rename($new, $co->{file})) { $co->{id} = $id }
+  unlink $new; return if $co->{id} ne '';
+  $co->{id} = $1 if (slurp($co->{file}) // '') =~ /\A([0-9a-f]{32})\n\z/; die "cannot write $co->{file}\n" if $co->{id} eq '';
+}
+sub entry_file { require Digest::MD5; "$state/$_[0]/" . Digest::MD5::md5_hex($_[1]) } # <exceptions|made> <key>
+sub read_entry { # of a file; undef when it is damaged
+  my ($file) = @_; my $t = slurp($file) // return;
+  return unless $t =~ m{\Aentry\t(/[^\t\n]*)\t([^\t\n]+)\t(/[^\t\n]*)\t([^\t\n]*)\t([0-9a-f]{32})\t(\d+)\t([0-9a-f]{32})\t([^\t\n]+)\n\z};
+  my $e = { path => $1, key => $2, checkout => $3, checkout_key => $4, id => $5, time => $6, mark => $7, reason => $8 };
+  return entry_file('exceptions', $e->{key}) eq $file ? $e : undef;
+}
+sub entries { opendir(my $h, "$state/exceptions") or return (); sort { $a->{path} cmp $b->{path} } grep { defined } map { read_entry("$state/exceptions/$_") } grep { /^[0-9a-f]{32}$/ } readdir $h }
+sub counts { my ($e, $co) = @_; $e && $co->{id} ne '' && $e->{id} eq $co->{id} && $e->{checkout_key} eq $co->{key} }
+sub entry_of { my ($p, $co) = @_; my $e = read_entry(entry_file('exceptions', key($p, 1))); counts($e, $co) ? $e : undef }
+sub content { my $p = shift; open(my $h, '<:raw', $p) or return; Digest::MD5->new->addfile($h)->hexdigest }
+sub print_of { # the fingerprint: what look found, and the content of a single file
+  my ($p, $l) = @_; require Digest::MD5; my $c = $l->{kind} eq 'file' ? content($p) // return : '-';
+  return join "\t", @$l{qw(kind size mtime count digest)}, $c;
+}
+sub record_of { my $e = shift; my $t = slurp(entry_file('made', $e->{key})) // return; $t =~ /\Amade\t\Q$e->{mark}\E\t(\d+)\t((?:[^\t\n]+\t){5}[^\t\n]+)\n\z/ ? { time => $1, print => $2 } : undef }
+sub day { my @t = localtime $_[0]; sprintf '%04d-%02d-%02d', $t[5] + 1900, $t[4] + 1, $t[3] }
+# fit <path> <checkout>: why it cannot be on the exception list, else '', and what is there now.
+sub fit {
+  my ($p, $co) = @_; my ($at, $rel, $in, $link, $repo, @plain) = ($p, '');
+  while ($at =~ m{^(.*)/([^/]+)$}) {
+    my ($up, $n) = ($1 eq '' ? '/' : $1, $2);
+    if (key($at) eq $co->{key} && !(-l $at && in_or_is(key($up), $co->{key}))) { $in = 1; last }
+    $rel = $rel eq '' ? $n : "$n/$rel"; $link = 1 if -l $at; $repo = 1 if there("$at/.git");
+    push @plain, "plain:$at" if -d $at && !-l $at; $at = $up;
   }
-  print map { "$_\n" } @done; print STDERR "delete-guard.sh: not all was moved.\n", map { "- $_\n" } @fail if @fail; exit(@fail ? 1 : 0);
+  return 'is not inside the project ' . show($co->{top}) unless $in;
+  return 'is the top folder of the project' if $rel eq '';
+  return 'is a link, or is reached through a link' if $link;
+  if (@plain) { scratch(@plain); for (@plain) { my ($yes) = scratch($_); return 'is a link or junction, or is reached through one' if $yes ne 'yes' } }
+  return 'is or lies in another repository inside the project' if $repo;
+  my $real = substr key($p, 1), 1 + length $co->{key}; my $magic = $fold ? ':(literal,icase)' : ':(literal)'; # $real: without short names of Windows
+  my ($o, $rc) = git($co->{top}, 'ls-files', '-z', '--', "$magic$rel", $real ne '' && $real ne $rel ? "$magic$real" : ());
+  return 'cannot be checked, because git failed' if $rc;
+  return 'cannot be an exception: git tracks it, or a file in it' if $o ne '';
+  my $l = there($p) ? look($p) : { kind => 'missing' };
+  return (refuse($p, $l), $l);
+}
+sub near { # near <path> <checkout>: an entry of the checkout that is, holds or lies in it
+  my ($k, $co) = (key($_[0], 1), $_[1]);
+  for (entries()) { next unless counts($_, $co); return $_->{key} eq $k ? 'has an entry already' : 'holds or lies in an existing entry: ' . show($_->{path}) if in_or_is($k, $_->{key}) || in_or_is($_->{key}, $k) }
+  return '';
+}
+sub allow {
+  my $file = shift // die "usage: delete-guard.sh allow <file>\n"; load_roots(); my $co = checkout_of(Cwd::getcwd());
+  my %there; my @items = read_items($file, sub {
+    my ($why, $l) = fit($_[0], $co); $why ||= near($_[0], $co); $there{$_[0]} = $l && $l->{kind} ne 'missing' ? "a $l->{kind} is there now" : 'nothing there now';
+    return ($why, { kind => '-', size => 0, mtime => '-', count => 0, digest => '-' });
+  });
+  make_id($co); my $code = new_code(); my $n = 0;
+  write_list($code, { status => 'open', time => time, type => 'allow', checkout => $co->{top}, id => $co->{id}, items => \@items });
+  print "Exception list $code, for the project folder " . show($co->{top}) . "\n";
+  for (@items) { $n++; printf "%3d. %s\n     %s. Reason: %s\n", $n, show($_->{path}), $there{$_->{path}}, $_->{reason} }
+  print "The approval lasts: it covers every later delete of what the agent itself made at these paths, without a new question.\n";
+  print "Show the owner this whole list. To approve all of it, the owner types this, alone on a line: cho phép $code (or in English: allow $code)\n";
+}
+sub approve_exceptions { # what to tell; called for a line of the owner only
+  my ($code, $list) = @_; load_roots(); my (@err, @made); my $co = eval { checkout_of($list->{checkout}) };
+  if (!$co) { push @err, show($list->{checkout}) . ': git cannot read this checkout now' }
+  elsif ($co->{id} eq '' || $co->{id} ne $list->{id}) { push @err, show($list->{checkout}) . ': it is another repository now' }
+  else { for (@{$list->{items}}) { my ($why) = fit($_->{path}, $co); $why ||= near($_->{path}, $co); push @err, show($_->{path}) . " $why" if $why } }
+  if (!@err) {
+    my $ok = eval {
+      $list->{status} = 'used'; write_list($code, $list);
+      for (@{$list->{items}}) {
+        my $k = key($_->{path}, 1); my $f = entry_file('exceptions', $k); unlink entry_file('made', $k);
+        put($f, join("\t", 'entry', $_->{path}, $k, $co->{top}, $co->{key}, $co->{id}, time, unpack('H*', random_bytes(16)), $_->{reason}) . "\n"); push @made, $f;
+      }
+      1;
+    };
+    if (!$ok) { chomp(my $why = $@); unlink @made; push @err, $why }
+  }
+  return "Lodestar: no entry was made from the list $code:\n" . join('', map { "- $_\n" } @err) . "Make a new list with allow.\n" if @err;
+  my $n = @{$list->{items}};
+  return "Lodestar: the owner approved the exception list $code ($n " . ($n == 1 ? 'entry' : 'entries') . "). Make such a file with: bash $self_dir/delete-guard.sh make <path>... -- <command>\nDelete it with: bash $self_dir/delete-guard.sh drop <path>...\n";
+}
+my $ASK = "To delete it, make a list for the owner: bash $self_dir/delete-guard.sh ask <file>";
+# chosen <verb> <paths>: each with its entry, when all are fit; else ends.
+sub chosen {
+  my ($verb, @p) = @_; load_roots(); my $co = checkout_of(Cwd::getcwd()); my (@items, @err);
+  for my $p (@p) {
+    my ($q, $why) = literal($p); if (!defined $q) { push @err, "$p $why"; next }
+    my $k = key($q, 1); my $say = sub { push @err, show($q) . " $_[0]" };
+    if (grep { $_->{key} eq $k } @items) { $say->('is given twice'); next }
+    if (grep { in_or_is($k, $_->{key}) || in_or_is($_->{key}, $k) } @items) { $say->('lies in another given path, or holds it'); next }
+    my $e = entry_of($q, $co); my $i = { path => $q, key => $k, entry => $e, reason => $e ? $e->{reason} : '' }; push @items, $i;
+    if (!$e) { $say->("has no entry on the exception list of this checkout. For an entry: delete-guard.sh allow <file>. $ASK"); next }
+    ($why, my $l) = fit($q, $co); if ($why ne '') { $say->("$why. $ASK"); next }
+    my $there = $l->{kind} ne 'missing'; my $r = record_of($e);
+    if (!$there) { $say->('is not there') if $verb eq 'drop'; next }
+    if (!$r) { $say->('is there but has no record, so the guard cannot tell who made it. ' . ($l->{kind} eq 'file' && !$l->{size} ? 'An empty file comes from a redirect outside make: put it inside, as make <path> -- bash -c \'... > file\'. ' : '') . $ASK) }
+    elsif ((print_of($q, $l) // '') ne $r->{print}) { $say->("was changed since make recorded it. $ASK") }
+  }
+  if (@err) { print STDERR 'delete-guard.sh: ' . ($verb eq 'drop' ? 'nothing was moved' : 'nothing was run') . ".\n", map { "- $_\n" } @err; exit 1 }
+  return @items;
+}
+sub make {
+  my (@p, @cmd); while (@_) { my $x = shift; if ($x eq '--') { @cmd = @_; last } push @p, $x }
+  die "usage: delete-guard.sh make <path>... -- <command>\n" unless @p && @cmd;
+  my $dir = Cwd::getcwd(); my @items = chosen('make', @p);
+  for (@items) { my $f = entry_file('made', $_->{key}); die "nothing was run: the old record of $_->{path} cannot be removed\n" if there($f) && !unlink $f }
+  my $pid = fork; die "nothing was run: $!\n" unless defined $pid;
+  if (!$pid) { %ENV = %caller_env; { no warnings; exec { $cmd[0] } @cmd } print STDERR "delete-guard.sh: cannot run $cmd[0]: $!\n"; exit 127 }
+  waitpid $pid, 0; my $rc = $? & 127 ? 128 + ($? & 127) : $? >> 8;
+  %scratch_answer = (); %project_of = (); my $co = eval { checkout_of($dir) };
+  for my $i (@items) {
+    next unless there($i->{path}); my $e = $co && entry_of($i->{path}, $co); my $why = '';
+    if (!$e || $e->{mark} ne $i->{entry}{mark}) { $why = 'it has no entry now' }
+    else {
+      ($why, my $l) = fit($i->{path}, $co);
+      if ($why eq '') {
+        my $f = entry_file('made', $e->{key}); my $print = print_of($i->{path}, $l);
+        if (!defined $print) { $why = 'it cannot be read' }
+        elsif (!eval { put($f, "made\t$e->{mark}\t" . time . "\t$print\n"); 1 }) { chomp($why = $@) }
+      }
+    }
+    print STDERR "delete-guard.sh: no record was made for $i->{path}, so drop will refuse it: $why\n" if $why ne '';
+  }
+  exit $rc;
+}
+sub drop {
+  die "usage: delete-guard.sh drop <path>...\n" unless @_; my @items = chosen('drop', @_);
+  my ($done, $fail, @moved) = to_trash('Dropped by the agent that made them, on the exception list.', 'drop', @items);
+  unlink entry_file('made', $_->{key}) for @moved; finish_move($done, $fail);
+}
+sub exceptions {
+  my $all = ($_[0] // '') eq '--all'; die "usage: delete-guard.sh exceptions [--all]\n" if @_ > ($all ? 1 : 0);
+  my $here = $all ? undef : checkout_of(Cwd::getcwd()); my %co; my $n = 0;
+  for my $e (entries()) {
+    next if $here && $e->{checkout_key} ne $here->{key}; $n++;
+    my $co = $here // ($co{$e->{checkout_key}} //= (-d $e->{checkout} && eval { checkout_of($e->{checkout}) }) || { id => '', key => '' }); my $r = record_of($e);
+    print show($e->{path}) . "\n     reason: $e->{reason}. Approved " . day($e->{time}) . '. ' . ($r ? 'Record: made ' . day($r->{time}) : 'It has no record') . ".\n";
+    print "     not valid: the checkout is gone or is another repository now\n" unless counts($e, $co);
+    print "     checkout: " . show($e->{checkout}) . "\n" if $all;
+  }
+  print "There are no exceptions.\n" unless $n;
+}
+sub forget {
+  die "usage: delete-guard.sh forget <full path>\n" unless @_ == 1; my ($q, $why) = literal($_[0]); die "$_[0] $why\n" unless defined $q;
+  my $k = key($q, 1); my %f = map { $_ => 1 } grep { there($_) } entry_file('exceptions', $k); my $n = 0;
+  $f{entry_file('exceptions', $_->{key})} = 1 for grep { $_->{path} eq $q } entries();
+  for (keys %f) { unlink $_ or die "cannot remove the entry of $q: $!\n"; $n++; s{/exceptions/([^/]*)$}{/made/$1}; unlink $_ }
+  die "$q has no entry\n" unless $n; print "Removed from the exception list: " . show($q) . "\n";
+}
+sub drop_hint { # for a blocked rm (EX7)
+  my $p = shift; return '' if $dry || $replay || !-e entry_file('exceptions', key($p, 1));
+  my $co = eval { checkout_of($cwd) }; return $co && entry_of($p, $co) ? "It is on the exception list: bash $self_dir/delete-guard.sh drop \"" . show($p) . '"' : '';
 }
 
 # --- the owner's lines (DG1, DG11) --------------------------------------------------------
@@ -969,7 +1215,7 @@ sub plain { # small letters without accents, so every spelling is one
 sub prompt {
   my $in = do { local $/; <STDIN> } // ''; $in =~ s/\r//g; my (undef, undef, $dir, undef, undef, $text) = split /\x1f/, $in, 6; return unless defined $text;
   return if $text =~ /<(cross-session-message|agent-message|teammate-message|task-notification)([\s>]|$)/;
-  my $pasted = $text =~ /Delete list [a-z0-9]{6}\b/i; # what ask printed, so the owner may only be asking about it
+  my $pasted = $text =~ /(?:Delete|Exception) list [a-z0-9]{6}\b/i; # what ask or allow printed, so the owner may only be asking about it
   my $proj = posix($ENV{CLAUDE_PROJECT_DIR} || $dir || Cwd::getcwd()); my $fence = '';
   for my $line (split /\n/, $text) {
     next if $fence eq '' && $line =~ /^(    |\t)/; # a code block
@@ -980,12 +1226,14 @@ sub prompt {
     my $l = plain($line);
     if ($l =~ /^(bat chot xoa|delete guard on)$/) { turn_on($proj); print "Lodestar: the owner turned the delete guard on in this project.\n" }
     elsif ($l =~ /^(tat chot xoa|delete guard off)$/) { turn_off($proj); print "Lodestar: the owner turned the delete guard off in this project.\n" }
-    elsif ($pasted && $l =~ /^(?:xoa|delete)\s+[a-z0-9]{6}$/) { print "Lodestar: nothing was approved, because the message also holds the list. The owner types the code in a message of its own.\n" }
-    elsif ($l =~ /^(?:xoa|delete)\s+([a-z0-9]{6})$/) {
-      my $code = $1; my $list = read_list($code);
+    elsif ($pasted && $l =~ /^(?:xoa|delete|cho\s+phep|allow)\s+[a-z0-9]{6}$/) { print "Lodestar: nothing was approved, because the message also holds the list. The owner types the code in a message of its own.\n" }
+    elsif ($l =~ /^(xoa|delete|cho\s+phep|allow)\s+([a-z0-9]{6})$/) {
+      my ($type, $code) = ($1 =~ /^(xoa|delete)$/ ? 'delete' : 'allow', $2); my $list = read_list($code);
       if (!$list) { print "Lodestar: $code is an unknown code (no list has it), so nothing was approved.\n" }
-      elsif ($list->{status} eq 'used') { print "Lodestar: the list $code was used already, so nothing was approved. Make a new one with ask.\n" }
-      elsif (too_old($list)) { print "Lodestar: the list $code is older than 7 days, so nothing was approved. Make a new one with ask.\n" }
+      elsif ($list->{type} ne $type) { print "Lodestar: nothing was approved, because $code is " . ($type eq 'allow' ? "a delete list. The owner approves it with: xóa $code (or: delete $code)\n" : "an exception list. The owner approves it with: cho phép $code (or: allow $code)\n") }
+      elsif ($list->{status} eq 'used') { print "Lodestar: the list $code was used already, so nothing was approved. Make a new one.\n" }
+      elsif (too_old($list)) { print "Lodestar: the list $code is older than 7 days, so nothing was approved. Make a new one.\n" }
+      elsif ($type eq 'allow') { print approve_exceptions($code, $list) }
       else { $list->{status} = 'approved'; write_list($code, $list); print "Lodestar: the owner approved the delete list $code. Run: bash $self_dir/delete-guard.sh move $code\n" }
     }
   }
@@ -1013,13 +1261,18 @@ sub replay {
 
 my $command = shift // '';
 eval {
-  if ($command eq 'hook') { hook() }
+  if ($command eq 'hook') { hook(@ARGV) }
   elsif ($command eq 'prompt') { prompt() }
   elsif ($command eq 'on') { turn_on(Cwd::getcwd()); print "The delete guard is on in this project. Only the owner turns it off, by typing: tắt chốt xóa (delete guard off)\n" }
   elsif ($command eq 'off') { die "only the owner turns the guard off, by typing: tắt chốt xóa (delete guard off)\n" }
   elsif ($command eq 'ask') { ask(@ARGV) }
   elsif ($command eq 'move') { move_list(@ARGV) }
   elsif ($command eq 'replay') { replay(@ARGV) }
-  else { die "usage: delete-guard.sh on | ask <file> | move <code> | replay <folder>...\n" }
+  elsif ($command eq 'allow') { allow(@ARGV) }
+  elsif ($command eq 'make') { make(@ARGV) }
+  elsif ($command eq 'drop') { drop(@ARGV) }
+  elsif ($command eq 'exceptions') { exceptions(@ARGV) }
+  elsif ($command eq 'forget') { forget(@ARGV) }
+  else { die "usage: delete-guard.sh on | ask <file> | move <code> | allow <file> | make <path>... -- <command> | drop <path>... | exceptions [--all] | forget <path> | replay <folder>...\n" }
   1;
 } or do { print STDERR "delete-guard.sh: $@"; exit 1 };
