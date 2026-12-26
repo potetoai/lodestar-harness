@@ -78,6 +78,9 @@ entry yes 'a delete behind a template' b6.js 'const a = `${f({ a: { b: 1 } })}`;
 printf 'const a = `${f({ a: 1 )}`;\nfs.rmSync("/", { recursive: true });\nconst b = `open\n' > "$F/open.js"
 lint "$F/open.js"; t 'template: one that never ends is named' eval '[ "$rc" = 2 ] && grep -q "open\.js: not checked, ." <<<"$out"'
 
+printf 'const a = `${f(1) /* }`;\nfs.rmSync("/", { recursive: true });\n' > "$F/comment.js"
+lint "$F/comment.js"; t 'template: a comment in it that never ends is named' eval '[ "$rc" = 2 ] && grep -q "comment\.js: not checked, ." <<<"$out"'
+
 # --- recursive: false (m1) -----------------------------------------------------------
 entry no 'recursive: false' c1.js 'fs.rmSync(process.env.OUT, { recursive: false });'
 entry no 'recursive:false, more after it' c2.js 'fs.rmSync(process.env.OUT, {recursive:false, force: true});'
@@ -184,6 +187,11 @@ yes P=$H/app@Nbash -c 'rm -rf "$P"/*'
 yes (OUT=$H/out; ls)@Nrm -rf "$OUT"/*
 yes x=$(OUT=$H/out; ls)@Nrm -rf "$OUT"/*
 no A=$B@NB=$A/sub@Nrm -rf "$A"
+no [ -n "$1" ] && (ls)@NOUT=$H/out@Nrm -rf "$OUT"/*
+no [ -n "$1" ] || (ls && cd x)@N@N# a comment@NOUT=$H/out@Nrm -rf "$OUT"/*
+no [ -n "$1" ] && ((n++))@NOUT=$H/out@Nrm -rf "$OUT"/*
+yes [ -n "$1" ] && (ls) &&@N  OUT=$1/out@Nrm -rf "$OUT"/*
+yes [ -n "$1" ] && ((n++)) && # a comment@N@N  # and one more@N  OUT=$1/out@Nrm -rf "$OUT"/*
 E
 
 # --- the hook on \rm (m2) ---------------------------------------------------------------
