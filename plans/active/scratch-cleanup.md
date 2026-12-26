@@ -499,6 +499,12 @@ the list as the agent shows it; forms no criterion names, such as
 - MAJOR: git compares names with case, so `Dist` passed while `dist` is tracked. Fixed (Words).
 - MINOR: `make` with `bash -c`, `forget` from anywhere, the checkout of the second check, a path given twice, large text that cannot be split. Fixed (Words, EX2 to EX4, EX6, EX9).
 
+- Run 3 (narrowed, 2026-12-26): the change after run 2; did not read `scratch.sh`, the tests; no probes. The last run of the limit; the owner's words of 2026-12-25 cover every fix that is stricter, so these were made as proposed, without a further run.
+- BLOCKER: `G=...; bash "$G" hook` is not seen. Fixed (EX6).
+- MAJOR: the Monitor tool runs shell commands without the guard, on main too. Fixed (EX6).
+- MAJOR: an entry with another repository id could block a new one. Fixed (Words).
+- MINOR: EX9 against EX10; syntax checks of the two files. Fixed (EX6, EX10).
+
 ### Phase 2b criteria
 
 The exception list: files a task surely needs to make and delete again, such
@@ -517,7 +523,9 @@ Words.
   `exceptions --all` and `forget`.
 - The repository id is a random id in a file in the common git folder, made by
   the first `allow` there. Another repository at the same path has another id
-  or none.
+  or none. An entry with another id, or any entry while the id is missing or
+  damaged, does not count: `exceptions` shows it as not valid, `forget` removes
+  it, it does not stop `allow`, and a new approval of the path replaces it.
 - An entry is one full path of a file or folder, its checkout, the repository
   id, a reason and a date, approved by the owner. It counts only when a command names exactly that path (links resolved, `C:\`,
   `C:/` and `/c/` as one, letter case as in phase 2a) and runs in that checkout
@@ -579,8 +587,14 @@ Words.
     `exceptions`, `forget`, `ask`, `move`, `on`, `replay`. Every other one,
     `hook` and `prompt` included, a missing one, a run of `delete-guard.pl`, a run
     through `source` or `.`, and a run in text handed to another program (DG3) are
-    blocked: they could play the owner's typed line. Reading the files, or naming
-    them for `git`, `grep` and the like, passes.
+    blocked: they could play the owner's typed line. In a call that names one of
+    the two files anywhere, a run whose program or script is not literal
+    (`bash "$G"`, `"$G"`, `perl "$G"`, `. "$G"`) is blocked too. Reading the files,
+    naming them for `git`, `grep` and the like, and a syntax check (`bash -n`,
+    `perl -c`) pass.
+  - The Monitor tool also takes a shell command. `install.sh` installs the hook for
+    it as well, also over an older installation, and the guard reads its command
+    as one of the Bash tool.
   - PowerShell tool, where the guard is on: a call that names one of the two
     files is blocked and pointed to the Bash tool.
   - `delete-guard.sh prompt` typed as a command does nothing but print an
@@ -611,7 +625,7 @@ Small fixes of the guard in the same pull request:
   at 300 KB, 21.8 s at 1 MB; the full check alone at most 4.2 s at 1 MB.
 - EX10. A tool call whose input does not end in `}`, white space after it
   aside, was cut off. If it holds a covered word it is blocked; else it passes
-  with the visible error of a missing input. The owner's messages are not
+  with the visible error of a missing input. Over 100 KB EX9 goes first. The owner's messages are not
   touched by this.
 - EX11. A redirect on `eval` itself uses the folder from before the `eval`:
   `eval 'x' > new.txt` passes. A relative path in a command after it is still
@@ -651,7 +665,7 @@ changes the folder is not seen, because blocking it would stop
 | 2026-12-25 | Phase 2a merged, pilot started in this repository | #283 |
 | 2026-12-25 | Phase 2a: a leading `cd` also counts before `;` or a line break; replay 1057 of 16,788 blocked (6%); review of 4bdd304 found 1 MAJOR, 3 MINOR, fixed with tests | #284 |
 | 2026-12-26 | Phase 2a fix: the guard never saw its input in a real session (`/dev/stdin` cannot be opened on a socket), so it blocked nothing since the pilot began; fixed with tests; the guard is live since then | #285 |
-| 2026-12-26 | Phase 2b: criteria EX1 to EX12 written | |
+| 2026-12-26 | Phase 2b: criteria EX1 to EX12 written; critic runs 1 to 3 found 5 BLOCKER and 15 MAJOR, all fixed | |
 
 ## Decision log
 
