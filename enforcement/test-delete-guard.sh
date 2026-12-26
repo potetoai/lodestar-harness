@@ -7,7 +7,7 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 S="$here/agents/claude/global/scratch.sh"
 G="$here/agents/claude/global/delete-guard.sh"
-parts='rm git over always move ask words2 approve scope records passes pwsh install replay'
+parts='rm git over always move ask words2 approve scope records passes pwsh install replay allow make drop who fixes'
 last_part=fail # measures time, so it runs alone
 case "$(uname -s)" in MSYS*|MINGW*|CYGWIN*) win=1 ;; *) win= ;; esac
 for required in jq git perl; do
@@ -74,6 +74,7 @@ mk() { # a scratch folder of this session with content; sets ID, DIR
 begin() {
   H="$tmp/$1"; mkdir -p "$H/home/.claude" "$H/tmp"; : > "$H/pids"
   export HOME="$H/home" LODESTAR_INBOX="$H/home/.lodestar" CLAUDE_SETTINGS="$H/home/.claude/settings.json"
+  export CLAUDE_CONFIG_DIR="$H/home/.claude" # never the real profile
   export TMPDIR="$H/tmp" CLAUDE_CODE_SESSION_ID=session-main LODESTAR_SCRATCH_ROOT="$H/root"
   if [ -n "$win" ]; then USERPROFILE=$(cygpath -w "$HOME"); export USERPROFILE; fi
   R=$H/root STATE=$LODESTAR_INBOX/delete-guard P=$H/app CWD=''
@@ -961,7 +962,7 @@ E
   echo '{"tool_name":"Bash","tool_input":{"command":"rm new.txt"' > "$H/in.json"; raw "$PATH"
   t 'DG13 input that is no JSON, with a covered word, is blocked' blocked
   echo '{"tool_name":"Bash","tool_input":{"command":"ls"' > "$H/in.json"; raw "$PATH"
-  t 'DG13 input that is no JSON, without one, passes' passed
+  t 'DG13 input that is no JSON, without one, passes, not in silence (EX10)' eval '[ "$rc" = 1 ] && said "delete guard.*input"'
   # Written by perl: as an argument it is longer than Windows allows.
   perl -e 'print "{\"session_id\":\"session-main\",\"cwd\":\"$ARGV[0]\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"", "echo a b c d e f\\n" x 4000, "rm -rf new\"}}"' "$(cygpath -m "$P" 2>/dev/null || echo "$P")" > "$H/in.json"
   jq -e . "$H/in.json" >/dev/null 2>&1 || broken 'fixture: long input'
@@ -1004,6 +1005,10 @@ part_replay() {
   t 'DG15 it runs none of them' eval '[ "$rc" = 0 ] && [ ! -e "$H/replayed" ]'
   t 'DG15 it prints counts, no command text' eval '[ "$rc" = 0 ] && ! grep -qi secretname <<<"$out"'
 }
+
+# --- phase 2b (EX1 to EX12) ----------------------------------------------------
+# shellcheck source=enforcement/test-delete-guard-2.sh
+. "$here/test-delete-guard-2.sh"
 
 # --- run ---------------------------------------------------------------------
 one() { ( trap - EXIT; "part_$1"; echo "END $1" ) > "$tmp/$1.out" 2> "$tmp/$1.err"; }
