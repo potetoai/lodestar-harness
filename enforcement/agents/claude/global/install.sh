@@ -30,7 +30,7 @@ new=$(jq --arg s "$base" --arg p "$base --prompt" --arg n "$nudge" --arg k "$cle
   "Bash|PowerShell|Monitor|Edit|Write|NotebookEdit" as $tools
   # An older installation has another matcher: that entry goes, the new one comes.
   | (if .hooks.PreToolUse then .hooks.PreToolUse |= (map(if .matcher == $tools then . else .hooks |= map(select(.command != $g)) end) | map(select(.hooks | length > 0))) else . end)
-  | .hooks |= (if . == null then . else map_values(map(.hooks |= map(select(stale(.command) | not))) | map(select(.hooks | length > 0))) end)
+  | .hooks |= (if . == null then . else map_values(map(.hooks |= map(select(stale(.command // "") | not))) | map(select(.hooks | length > 0))) end)
   | add("SessionStart"; $s; {}) | add("UserPromptSubmit"; $p; {}) | add("PostToolUse"; $n; {matcher: "*"})
   | add("Stop"; $k; {}) | add("SessionStart"; $ks; {}) | add("SessionStart"; $w; {})
   | (if ([.hooks.PreToolUse[]?.hooks[]?.command] | index($g)) != null then . else .hooks.PreToolUse = ((.hooks.PreToolUse // []) + [{matcher: $tools, hooks: [{type: "command", command: $g, timeout: 30}]}]) end)

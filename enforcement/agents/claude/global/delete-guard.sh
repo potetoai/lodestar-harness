@@ -18,10 +18,10 @@ case ${1:-} in
   hook) ;;
   prompt) echo "delete-guard.sh: only the hook reads the lines of the owner; nothing was done." >&2; exit 2 ;;
   *) # No variable is set before this: "make" hands the environment on as it came.
-    case ${BASH_SOURCE[0]} in */*) exec perl "${BASH_SOURCE[0]%/*}/delete-guard.pl" "$@" ;; *) exec perl ./delete-guard.pl "$@" ;; esac ;;
+    case ${BASH_SOURCE[0]} in */*|*\\*) exec perl "${BASH_SOURCE[0]%[/\\]*}/delete-guard.pl" "$@" ;; *) exec perl ./delete-guard.pl "$@" ;; esac ;;
 esac
 set -uo pipefail
-here=${BASH_SOURCE[0]%/*}; [ "$here" != "${BASH_SOURCE[0]}" ] || here=.
+here=${BASH_SOURCE[0]%[/\\]*}; [ "$here" != "${BASH_SOURCE[0]}" ] || here=.
 inbox=${LODESTAR_INBOX:-${HOME:-}/.lodestar}
 [ "${LODESTAR_SKIP_HOOKS:-}" != 1 ] || exit 0
 
@@ -77,7 +77,7 @@ fi
 
 # The answer must come within 10 seconds, or the call is blocked.
 verdict=
-IFS= read -r -t 10 -d '' verdict < <(decode | perl "$here/delete-guard.pl" hook $big 2>/dev/null; printf '\0') || verdict=
+IFS= read -r -t 10 -d '' verdict < <({ decode | perl "$here/delete-guard.pl" hook $big; } 2>/dev/null; printf '\0') || verdict=
 case $verdict in
   PASS) exit 0 ;;
   BLOCK*) printf '%s\n' "${verdict#BLOCK}" >&2; exit 2 ;;

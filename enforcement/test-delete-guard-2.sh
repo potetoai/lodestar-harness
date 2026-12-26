@@ -49,6 +49,12 @@ part_allow() {
   if [ -n "$win" ]; then no_allow 'a tracked folder in other letters' 'git tracks' "$full/SRC" x; fi
   new_repo "$P/vendor" >/dev/null 2>&1
   no_allow 'a path in a repository inside the project' 'repository' "$full/vendor/dist" x
+  if [ -n "$win" ]; then
+    mkdir -p "$P/Đồ" && echo x > "$P/Đồ/B.txt" && git -C "$P" add Đồ >/dev/null 2>&1 || broken 'fixture: accents'
+    no_allow 'a tracked folder in other letters, with accents' 'git tracks' "$full/đồ" x
+    git -C "$P" rm -rq --cached Đồ >/dev/null 2>&1
+    run eval '(cd "$P" && bash "$(cygpath -w "$G")" exceptions)'; t 'the script runs by its Windows path' test "$rc" = 0
+  fi
   mkdir -p "$H/outside"; link_dir "$H/outside" "$P/lnk"
   no_allow 'a path through a link' 'link' "$full/lnk/dist" x
   no_allow 'a link' 'link' "$full/lnk" x
@@ -243,6 +249,25 @@ no bash -c 'bash @G hook'
 no bash -c "bash @G prompt < saved.txt"
 no eval "bash @G hook"
 no bash <<'X'@Necho x | bash @G hook@NX
+no G=@G; bash -c "bash $G hook < x.json"
+no G=@G; timeout 20 bash -c "echo x | bash '$G' prompt"
+no G=@G; eval "bash $G hook"
+no cmd='bash @G hook'; echo x | eval "$cmd"
+no cmd='bash @G hook'; bash -c "$cmd"
+no G=@G; bash <<< "bash $G hook"
+no G=@G; echo "bash $G hook" | bash
+no G=@G; python -c "import subprocess; subprocess.run(['bash','$G','hook'])"
+no bash -c "rm -rf $X"
+no echo 'bash @G hook' | bash
+no perl -e 'system("bash @G hook")'
+ok X=src; bash -c "cd $X && grep -n hook @G"
+ok python3 - <<'X'@Nopen("README.md", "a").write("Run `delete-guard.sh make` first, do it")@NX
+ok node -e "const fs=require('fs'); console.log(fs.readFileSync('delete-guard.sh','utf8').length)"
+ok perl -ne 'print if /exec/' @H/x/delete-guard.pl
+ok for f in delete-guard.sh scratch.sh; do bash -n "$f"; done
+ok find . -name delete-guard.sh -exec bash -n {} \;
+ok source "$VENV/bin/activate" && grep -n x @G
+no D=/x; bash "$D/delete-guard.sh" hook
 no python -c 'import subprocess; subprocess.run(["bash", "@G", "hook"])'
 no ls | xargs bash @G hook
 no find . -name x -exec bash @G hook {} +
@@ -264,6 +289,7 @@ no bash @G make @P/dist -- mv new @P/dist
 ok bash @G make @P/dist -- mv -n @S/f.txt @P/dist
 no bash @G make @P/dist -- git stash pop
 no bash @G make @P/dist -- git stash apply
+no bash @G make @P/dist -- git stash branch tmpb
 ok bash @G make @P/dist -- git stash push -u
 no bash @G make @P/dist -- bash -c 'git stash pop'
 no bash @G make @P/dist -- sh -c 'mv -n new dist'
@@ -298,15 +324,17 @@ part_fixes() {
     jq -e . "$H/in.json" >/dev/null 2>&1 || broken 'fixture: big input'
     start=$(ms); run eval '(cd "${CWD:-$P}" && CLAUDE_PROJECT_DIR=${CWD:-$P} PATH="${WITH:-$PATH}" "$self" "$G" hook < "$H/in.json")'; took=$(( $(ms) - start ))
   }
+  raw_in() { run eval '(cd "$P" && CLAUDE_PROJECT_DIR=$P bash "$G" hook < "$H/in.json")'; }
   big 500 'rm -rf new'; t "EX9 500 KB with a delete at the end: blocked in time (${took} ms)" eval 'blocked && said "rm -rf new" && [ "$took" -lt 9000 ]'
   big 500 'ls'; t "EX9 500 KB without a covered word passes in time (${took} ms)" eval 'passed && [ "$took" -lt 9000 ]'
   big 150 "echo it's open"; t 'EX9 a big one it cannot split, without a covered word, passes' passed
   big 150 "echo it's rm -rf new"; t 'EX9 a big one it cannot split, with one, is blocked' blocked
+  perl -e 'print "{\"cwd\":\"$ARGV[0]\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"", "echo \$x \$y \$z\\n" x 40000, "ls\"}}"' "$(cygpath -m "$P" 2>/dev/null || echo "$P")" > "$H/in.json"
+  start=$(ms); raw_in; took=$(( $(ms) - start )); t "EX9 600 KB full of variables passes in time (${took} ms)" eval 'passed && [ "$took" -lt 9000 ]'
   mkdir -p "$H/badjq"; printf '#!%s\nexit 1\n' "$self" > "$H/badjq/jq"; chmod +x "$H/badjq/jq"
   WITH=$H/badjq:$PATH; big 150 ls; t 'EX9 jq fails: a big one is blocked' blocked; WITH=
   new_repo "$H/other" >/dev/null 2>&1; CWD=$H/other; big 150 'rm -rf new'; t 'EX9 where the guard is off a big one passes' passed; CWD=
 
-  raw_in() { run eval '(cd "$P" && CLAUDE_PROJECT_DIR=$P bash "$G" hook < "$H/in.json")'; }
   sec; echo '{"tool_name":"Bash","tool_input":{"command":"ls -la' > "$H/in.json"; raw_in
   t 'EX10 cut off without a covered word: passes, not in silence' eval '[ "$rc" = 1 ] && said "delete guard.*input"'
   echo '{"tool_name":"Bash","tool_input":{"command":"rm -rf new' > "$H/in.json"; raw_in; t 'EX10 cut off with one: blocked' blocked
@@ -328,7 +356,7 @@ E
   t 'EX12 install writes to the profile in use, and names the file' eval '[ "$rc" = 0 ] && jq -e "$want" "$H/profile/settings.json" && [ ! -e "$HOME/.claude/settings.json" ] && said "profile.settings\.json"'
   run env -u CLAUDE_SETTINGS CLAUDE_CONFIG_DIR= bash "$I"; t 'EX12 empty counts as not set' eval '[ "$rc" = 0 ] && jq -e "$want" "$HOME/.claude/settings.json"'
   run env CLAUDE_SETTINGS="$H/unused/s.json" CLAUDE_CONFIG_DIR="$H/unused" bash "$I"; t 'EX12 CLAUDE_SETTINGS goes first' eval '[ -s "$H/unused/s.json" ] && [ ! -e "$H/unused/settings.json" ]'
-  jq '(.hooks.PreToolUse[].matcher) = "Bash|PowerShell|Edit|Write|NotebookEdit" | .hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "echo mine"}]}]' "$H/unused/s.json" > "$H/s2" && cat "$H/s2" > "$H/unused/s.json"
+  jq '(.hooks.PreToolUse[].matcher) = "Bash|PowerShell|Edit|Write|NotebookEdit" | .hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "echo mine"}]}] | .hooks.Stop += [{hooks: [{type: "prompt", prompt: "p"}]}]' "$H/unused/s.json" > "$H/s2" && cat "$H/s2" > "$H/unused/s.json"
   run env CLAUDE_SETTINGS="$H/unused/s.json" bash "$I"
   t 'EX6 an older installation gets Monitor, other hooks stay' eval 'jq -e "$want" "$H/unused/s.json" && jq -e "[.hooks.PreToolUse[].hooks[].command] | index(\"echo mine\") != null" "$H/unused/s.json"'
   before=$(cksum < "$H/unused/s.json"); run env CLAUDE_SETTINGS="$H/unused/s.json" bash "$I"; t 'EX6 a second install changes nothing' test "$before" = "$(cksum < "$H/unused/s.json")"

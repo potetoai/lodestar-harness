@@ -131,7 +131,8 @@ sub turn_off {
 # read_shell <text>: a list of simple commands. Each has words, redirects,
 # heredocs, its source text and its place. Dies on what it cannot split.
 # A word: v value without quotes, m the same with quoted characters as \1,
-# dyn holds a variable or substitution, sub holds a substitution.
+# dyn holds a variable or substitution, sub holds a substitution, holes the
+# places in v where they stood.
 {
   package Reader;
   sub new { my ($c, $s) = @_; bless { s => $s, p => 0, out => [], depth => 0, docs => [], pipe => 0 }, $c }
@@ -162,7 +163,9 @@ sub turn_off {
     }
     die "unbalanced $a\n";
   }
-  sub dollar { # at $ or `; adds to the word
+  sub holes { my $w = shift; my $t = $w->{v}; substr($t, $_, 0) = "\2" for reverse @{$w->{holes} // []}; $t } # v with \2 for each
+  sub dollar { my ($o, $w) = @_; my $at = length $w->{v}; $o->dollar_at($w); push @{$w->{holes}}, $at if length $w->{v} == $at }
+  sub dollar_at { # at $ or `; adds to the word
     my ($o, $w) = @_; my $c = $o->at;
     if ($c eq '`') {
       my $t = ''; $o->{p}++;
@@ -179,7 +182,7 @@ sub turn_off {
       $o->{p} += 2; $w->{dyn} = $w->{sub} = 1; $o->inner(')');
     } elsif ($o->at(2) eq '${') {
       $o->{p}++; my $t = $o->balanced('{', '}'); $w->{dyn} = 1; $w->{sub} = 1, $o->scan($t) if $t =~ /\$\(|`/;
-    } elsif (substr($o->{s}, $o->{p}) =~ /^\$(\w+|[\@*#?!\$-])/) { $o->{p} += length $&; $w->{dyn} = 1 }
+    } elsif (substr($o->{s}, $o->{p}, 300) =~ /^\$(\w+|[\@*#?!\$-])/) { $o->{p} += length $&; $w->{dyn} = 1 }
     else { $o->{p}++; $w->{v} .= '$'; $w->{m} .= '$' }
   }
   sub inner { # a list in ( ) or $( ), read in place
@@ -227,7 +230,7 @@ sub turn_off {
     return $w;
   }
   sub start { my $o = shift; $o->{cmd} //= { words => [], redirs => [], docs => [], from => $o->{p}, depth => $o->{depth}, pipe => $o->{pipe},
-    lead => substr($o->{s}, 0, $o->{p}) =~ /^(?:\s|\\\n|#[^\n]*\n)*+\z/ ? 1 : 0 } } # lead: only blanks and comments stand before it
+    lead => !$o->{begun}++ && substr($o->{s}, 0, $o->{p}) =~ /^(?:\s|\\\n|#[^\n]*\n)*+\z/ ? 1 : 0 } } # lead: only blanks and comments stand before it
   sub finish {
     my ($o, $op) = @_; my $c = delete $o->{cmd};
     if ($c) {
@@ -256,13 +259,18 @@ sub turn_off {
     my $words = sub { $o->{cmd} ? scalar @{$o->{cmd}{words}} : 0 };
     while (1) {
       if ($o->{p} >= length $o->{s}) { die "no closing $close\n" if $close ne ''; $o->finish(''); return }
+      if ($o->{cmd} && @{$o->{cmd}{words}}) { # fast: plain words and variables after the first word
+        pos($o->{s}) = $o->{p}; my $ws = $o->{cmd}{words};
+        while ($o->{s} =~ /\G[ \t]*(?:([\w.\/:,+%-]+)|\$\w+)(?=[\s;&|])/gc) { push @$ws, defined $1 ? { v => $1, m => $1, from => $-[1] } : { v => '', m => '', dyn => 1, holes => [0], from => $o->{p} } }
+        if (pos($o->{s}) != $o->{p}) { $o->{p} = pos $o->{s}; next }
+      }
       my $c = $o->at;
       if ($c =~ /[ \t\r]/) { $o->{p}++; next }
       if ($o->at(2) eq "\\\n") { $o->{p} += 2; next }
       if ($c eq "\n") {
         $o->finish("\n"); $o->newline; next;
       }
-      if ($c eq '#') { substr($o->{s}, $o->{p}) =~ /^[^\n]*/; $o->{p} += length $&; next }
+      if ($c eq '#') { my $e = index($o->{s}, "\n", $o->{p}); $o->{p} = $e < 0 ? length $o->{s} : $e; next }
       if ($c eq ')') { die "unbalanced )\n" if $close ne ')'; $o->finish(')'); return }
       if ($o->at(2) eq ';;' ) { $o->finish(';'); return if $close eq 'esac'; die "unexpected ;;\n" }
       if ($o->at(2) =~ /^(&&|\|\||\|&)$/) { $o->finish($o->at(2)); $o->{p} += 2; next }
@@ -275,10 +283,10 @@ sub turn_off {
       }
       if (substr($o->{s}, $o->{p}, 80) =~ /^(\d*|\{\w+\}|&)(<<<|<<-|<<|<>|<&|<|>>|>\||>&|>)/ && !($1 eq '' && $o->at(2) =~ /^[<>]\($/) && !($1 eq '&' && $2 !~ /^>/)) {
         my ($fd, $op) = ($1, $2); $o->start; my $cmd = $o->{cmd}; $o->{p} += length "$fd$op";
-        substr($o->{s}, $o->{p}) =~ /^(?:[ \t]|\\\n)*/; $o->{p} += length $&;
+        $o->{p} += $o->at eq '\\' ? 2 : 1 while $o->at =~ /[ \t]/ || $o->at(2) eq "\\\n";
         my $w = $o->word; $o->{cmd} = $cmd;
         if ($op eq '<<' || $op eq '<<-') { my $d = { end => $w->{v}, quoted => ($w->{q} || $w->{m} =~ /\x01/) ? 1 : 0, dash => $op eq '<<-', body => '' }; push @{$o->{docs}}, $d; push @{$cmd->{docs}}, $d }
-        elsif ($op eq '<<<') { push @{$cmd->{docs}}, { body => $w->{v} } }
+        elsif ($op eq '<<<') { push @{$cmd->{docs}}, { body => $w->{v}, hole => holes($w) } }
         elsif ($op =~ /^>/) { push @{$cmd->{redirs}}, { op => $op, w => $w } unless $op eq '>&' && $w->{v} =~ /^(\d+-?|-)$/ }
         next;
       }
@@ -433,7 +441,7 @@ sub do_copy {
   my @own_src = $name eq 'mv' && defined $p && !$replay ? grep { my ($ok) = own_word($_, 't'); !$ok } @o : ();
   if ($name eq 'mv') {
     return bad('mv', "$to->{v}: $why", $LITERAL) unless defined $p;
-    return bad('mv', 'inside "make" it would record files that were there before as made by the command', 'Use cp, or let the command write the file itself.') if $in_make && @own_src;
+    return bad('mv', 'inside "make" it would record files that were there before as made by the command', 'Use cp -n, or let the command write the file itself.') if $in_make && @own_src;
     for (@o) { my ($s) = path_of($_, 1); return bad('mv', 'it moves the records of the guard or of the scratch folders') if defined $s && records($s) && !own('f', $s) }
     if (@own_src && grep { in_or_is(key($p), $_) } @roots) { return bad('mv', 'only own scratch may be moved into a scratch folder; for other files ask the owner with a list') }
     if ($win && !$dry && !$replay) {
@@ -552,7 +560,7 @@ sub do_git {
     return if $saved_ok;
     return bad('git rm', 'deleting a file needs the approval of the owner, also when git holds it');
   }
-  if ($sub eq 'stash' && $in_make && @a && ($a[0]{dyn} || $a[0]{v} =~ /^(pop|apply)$/)) { return bad("git stash $a[0]{v}", 'inside "make" it would record stashed files as made by the command', 'Give it a call of its own, without make.') }
+  if ($sub eq 'stash' && $in_make && @a && ($a[0]{dyn} || $a[0]{v} =~ /^(pop|apply|branch)$/)) { return bad("git stash $a[0]{v}", 'inside "make" it would record stashed files as made by the command', 'Give it a call of its own, without make.') }
   if ($sub eq 'stash') { bad("git stash $a[0]{v}", 'the stashed work is lost') if @a && $a[0]{v} =~ /^(drop|clear)$/; return }
   if ($sub eq 'worktree') {
     return unless @a && $a[0]{v} eq 'remove'; shift @a;
@@ -656,7 +664,10 @@ sub do_git {
 # --- text for another program -----------------------------------------------------
 my $GUARD = qr/(?<![\w-])delete-guard\.(?:sh|pl)(?![\w-])/i;
 my $GUARD_FILE = qr{(?:^|[/\\])delete-guard\.(sh|pl)$}i;
-my $RUNS = qr/\b(?:subprocess|system|popen|spawn\w*|exec\w*|child_process|fork|runpy|qx|require|check_\w+|do)\b|`/i; # code that starts a program
+my %RUNS = ( # code that starts a program, per language
+  python => qr/\bsubprocess\b|\bos\.(?:system|exec|spawn|posix_spawn)|\bpopen\b|\brunpy\b|\b(?:exec|spawn)\w*\s*\(/i,
+  node => qr/\bchild_process\b|\bexeca\b|\bspawn\w*\s*\(/i,
+  perl => qr/\b(?:system|exec|qx|fork|popen|do|require)\b|`/ );
 my $WORDS = qr/(?<![\w.\$-])(?:rm|mv|cp|ln|tee|unlink|shred|truncate)(?![\w-])/;
 my $REMOTE = qr/(?<![\w.\$-])(?:rm|unlink|shred|truncate)(?![\w-])|\s-delete\b/;
 my $CODE = qr/rmtree|os\.remove|os\.unlink|\.unlink\(|rmSync|unlinkSync|\.rm\(|fs\.unlink\(|rmdirSync/;
@@ -669,10 +680,10 @@ sub looks { # covered forms in a shell text, in mode "text" or "remote"
   my @keep = @bad; my ($c) = do { local ($mode, $raw) = ($m, $raw); my $l = eval { Reader->new($text)->run }; $l ? do { judge($l); scalar(@bad) > @keep } : $text =~ /\bgit\b.*\b(clean|reset|checkout|restore|switch|stash|worktree|rm)\b|\s-delete\b/s || $m ne 'remote' && $text =~ $GUARD };
   @bad = @keep; $c;
 }
-sub text { # text <form> <language> <text>
-  my ($form, $lang, $t) = @_;
-  my $guard = $t =~ $GUARD; # EX6
-  my $hit = $guard && ($lang eq 'code' ? $t =~ $RUNS : $lang eq 'pwsh') ? 1 : $lang eq 'code' ? $t =~ $CODE : $lang eq 'cmd' ? $t =~ $CMD_START || $t =~ $WORDS || looks($t, 'text')
+sub text { # text <form> <language> <text> <the text with holes>
+  my ($form, $lang, $t, $hole) = @_; $hole //= $t;
+  my $guard = $named && ($hole =~ $GUARD || $hole =~ /\x02/); # EX6: it names the guard's script, or a variable may
+  my $hit = $guard && ($lang eq 'code' ? $hole =~ $RUNS{$form =~ /^node/ ? 'node' : 'python'} : $lang eq 'pwsh' || $lang ne 'remote' && looks($hole, 'text')) ? 1 : $lang eq 'code' ? $t =~ $CODE : $lang eq 'cmd' ? $t =~ $CMD_START || $t =~ $WORDS || looks($t, 'text')
     : $lang eq 'pwsh' ? pwsh_hit($t) || $t =~ $WORDS : $lang eq 'remote' ? $t =~ $REMOTE || looks($t, 'remote') : $t =~ $WORDS || looks($t, 'text');
   return unless $hit;
   return bad($form, 'it deletes on another machine or in a container', 'The owner runs such a delete; give them the exact command.') if $lang eq 'remote';
@@ -707,6 +718,7 @@ sub pwsh_hit {
 my %SHELL = map { $_ => 1 } qw(bash sh zsh dash ksh);
 sub name_of { my $w = shift; return '' if $w->{dyn}; my $n = $w->{v}; $n =~ s{\\}{/}g if $win; $n =~ s{.*/}{}; $n =~ s/\.exe$//i; $win ? lc $n : $n }
 sub rest { join ' ', map { $_->{v} } @_ }
+sub rest_holes { join ' ', map { Reader::holes($_) } @_ }
 sub unwrap { # drops what runs another program: sudo, env, nohup, ...
   my @w = @_; $main::git_env = 0;
   my %arg = (sudo => 'ugpChrtTDR', doas => 'uC', env => 'uCS', exec => 'a', nice => 'n', ionice => 'cnp', timeout => 'ks', stdbuf => 'ioe', time => 'fo');
@@ -729,6 +741,7 @@ sub after_flags { # after_flags <letters that take a value> <words>
 sub shell_args { # what follows the flags of a shell; before it: is there a -c, is there a -s
   my @w = @_; my ($c, $s) = (0, 0);
   while (@w && ($w[0]{dyn} || $w[0]{v} =~ /^[-+]./)) {
+    last if $c && $w[0]{dyn} && $w[0]{v} !~ /^-/; # the text of -c
     my $x = shift @w; next if $x->{dyn}; my $v = $x->{v}; last if $v eq '--';
     if ($v =~ /^--/) { shift @w if $v =~ /^--(rcfile|init-file)$/; next }
     $c = 1 if $v =~ /^-\w*c/; $s = 1 if $v =~ /^-\w*s/; shift @w for 1 .. ($v =~ tr/oO//);
@@ -759,9 +772,10 @@ sub guard_run {
   if ($SHELL{$n} || $n eq 'perl') { ($at, $check) = script_at($n eq 'perl', @w[1 .. $#w]); return 0 if $at < 0; $at++ }
   elsif ($n eq 'source' || $n eq '.') { return 0 if @w < 2; $at = 1 }
   my ($s, @a) = @w[$at .. $#w];
-  if ($s->{dyn} || $at && $s->{m} =~ /\{\}/) { bad('delete-guard', "$s->{v}: the call names the guard's own script, and what it runs here is not literal", 'Write the script path out.'); return 1 }
-  return 0 unless $s->{v} =~ $GUARD_FILE;
   return 1 if $check;
+  my $h = Reader::holes($s); my ($tail) = $h =~ m{/([^/\x02]+)$}; # "$X/bin/activate" is another file, whatever $X is
+  if (($s->{dyn} || $h =~ /\x02/) && !(defined $tail && !$s->{glob} && "/$tail" !~ $GUARD_FILE) || $at && $s->{m} =~ /\{\}/) { bad('delete-guard', "$s->{v}: the call names the guard's own script, and what it runs here is not literal", 'Write the script path out.'); return 1 }
+  return 0 unless $s->{v} =~ $GUARD_FILE;
   my $how = 'Run it as: bash <full path>/delete-guard.sh make, drop, allow, exceptions, forget, ask or move.';
   if (lc $1 eq 'pl' || $n eq 'source' || $n eq '.' || $n eq 'perl') { bad('delete-guard', "the guard's own files run only through delete-guard.sh", $how); return 1 }
   if ($mode) { bad('delete-guard', "the guard's own script must be run directly, not by another program", $how); return 1 }
@@ -776,6 +790,9 @@ sub run_words { # the program and its arguments; $c carries heredocs and the pip
   my ($c, @w) = @_; @w = unwrap(@w); return unless @w; return if guard_run($c, @w);
   my $n = name_of($w[0]); my @a = @w[1 .. $#w];
   my $stdin = sub { my @t = map { $_->{body} } @{$c->{docs}}; my $p = $c->{pipe}; while (ref $p) { push @t, map({ $_->{body} } @{$p->{docs}}), rest(@{$p->{words}}); $p = $p->{pipe} } join "\n", @t };
+  my $hole = sub { # the same with holes
+    my @d = @{$c->{docs}}; my @t; my $p = $c->{pipe}; while (ref $p) { push @d, @{$p->{docs}}; my @w = @{$p->{words}}; shift @w if @w && name_of($w[0]) =~ /^(echo|printf)$/; push @t, rest_holes(@w); $p = $p->{pipe} }
+    for (@d) { my $b = $_->{hole} // $_->{body}; $b =~ s/\$(?:\w+|\{\w+\})/\x02/g unless $_->{hole} || $_->{quoted}; push @t, $b } join "\n", @t };
   return if $mode eq 'remote' && $n =~ /^(mv|cp|ln|tee)$/;
   return do_rm(@a) if $n eq 'rm';
   return do_copy($n, @a) if $n eq 'mv' || $n eq 'cp';
@@ -806,21 +823,25 @@ sub run_words { # the program and its arguments; $c carries heredocs and the pip
     shift @r while @r && $r[0]{v} ne '--'; shift @r; local $first = 0; return run_words($c, @r);
   }
   if ($SHELL{$n}) {
-    return @s ? text("$n -c", 'shell', $s[0]{v}) : undef if $has_c;
-    return text($n, 'shell', $stdin->()) if $has_s || !@s || $s[0]{v} =~ m{^-?$|^/dev/(stdin|fd/0)$};
+    return @s ? text("$n -c", 'shell', $s[0]{v}, Reader::holes($s[0])) : undef if $has_c;
+    return text($n, 'shell', $stdin->(), $hole->()) if $has_s || !@s || $s[0]{v} =~ m{^-?$|^/dev/(stdin|fd/0)$};
     return;
   }
-  return text('eval', 'shell', rest(@a)) if $n eq 'eval';
-  if ($n eq 'trap') { return @a ? text('trap', 'shell', $a[0]{v}) : undef }
+  return text('eval', 'shell', rest(@a), rest_holes(@a)) if $n eq 'eval';
+  if ($n eq 'trap') { return @a ? text('trap', 'shell', $a[0]{v}, Reader::holes($a[0])) : undef }
   if ($n eq 'cmd') { shift @a while @a && $a[0]{v} =~ m{^//?[a-z](:\w+)?$}i; if (@a && $a[0]{v} =~ m{^//?[a-z]\s+(?=\S)}i) { $a[0] = { %{$a[0]}, v => $' } } }
-  return text('cmd', 'cmd', rest(@a) . "\n" . $stdin->()) if $n eq 'cmd';
-  return text($n, 'pwsh', join(' ', map { my $v = $_->{v}; $v =~ /^-(c|command)$/i ? "\n" : $v } @a) . "\n" . $stdin->()) if $n =~ /^(powershell|pwsh)$/;
-  return text('wsl', 'shell', rest(@a) . "\n" . $stdin->()) if $n eq 'wsl';
+  return text('cmd', 'cmd', rest(@a) . "\n" . $stdin->(), rest_holes(@a) . "\n" . $hole->()) if $n eq 'cmd';
+  return text($n, 'pwsh', join(' ', map { my $v = $_->{v}; $v =~ /^-(c|command)$/i ? "\n" : $v } @a) . "\n" . $stdin->(), rest_holes(@a) . "\n" . $hole->()) if $n =~ /^(powershell|pwsh)$/;
+  return text('wsl', 'shell', rest(@a) . "\n" . $stdin->(), rest_holes(@a) . "\n" . $hole->()) if $n eq 'wsl';
   if ($n =~ /^(python[\d.]*|py|node|nodejs)$/) {
-    my $t = $stdin->(); for my $i (0 .. $#a) { $t .= "\n$a[$i + 1]{v}" if $a[$i]{v} =~ /^-[a-zA-Z]*[cep]$|^--(eval|print)$/ && $a[$i + 1] }
-    return text($n, 'code', $t);
+    my ($t, $h) = ($stdin->(), $hole->()); for my $i (0 .. $#a) { $t .= "\n$a[$i + 1]{v}", $h .= "\n" . Reader::holes($a[$i + 1]) if $a[$i]{v} =~ /^-[a-zA-Z]*[cep]$|^--(eval|print)$/ && $a[$i + 1] }
+    return text($n, 'code', $t, $h);
   }
-  if ($n eq 'perl' && $named) { my $t = join "\n", map({ $_->{v} } @a), $stdin->(); return bad('perl', "its code can run the guard's own script") if (script_at(1, @a))[0] < 0 && $t =~ $GUARD && $t =~ $RUNS; return }
+  if ($n eq 'perl' && $named) {
+    my @code; for my $i (0 .. $#a) { push @code, Reader::holes($a[$i + 1]) if $a[$i]{v} =~ /^-(?![Mm])[a-zA-Z0-9]*[eE]$/ && $a[$i + 1] }
+    @code = $hole->() if !@code && (script_at(1, @a))[0] < 0;
+    return bad('perl', "its code can run the guard's own script") if grep { ($_ =~ $GUARD || /\x02/) && $_ =~ $RUNS{perl} } @code; return;
+  }
   if ($n eq 'ssh') { my @r = after_flags('BbcDEeFIiJLlmOopQRSWw', @a); shift @r; return text('ssh', 'remote', rest(@r) . "\n" . $stdin->()) }
   if ($n eq 'adb') { my ($i) = grep { $a[$_]{v} eq 'shell' } 0 .. $#a; return defined $i ? text('adb shell', 'remote', rest(@a[$i + 1 .. $#a])) : undef }
   if ($n =~ /^((docker|podman)(-compose)?|kubectl)$/) {
@@ -876,7 +897,7 @@ sub read_call {
 
 # --- the hook ---------------------------------------------------------------------
 sub hook { # hook [big]: big when delete-guard.sh did not look for covered words
-  my $large = ($_[0] // '') eq 'big';
+  my $large = ($_[0] // '') eq 'big'; alarm 12; # delete-guard.sh waits 10 seconds
   my $in = do { local $/; <STDIN> } // ''; $in =~ s/\r\n/\n/g;
   my ($event, $tool, $dir, $sess, $file, $text) = split /\x1f/, $in, 6; exit 1 unless defined $text && $tool ne '';
   $session = $sess; $cwd = posix($dir ne '' ? $dir : Cwd::getcwd());
@@ -1094,6 +1115,11 @@ sub fit {
   my ($o, $rc) = git($co->{top}, 'ls-files', '-z', '--', "$magic$rel", $real ne '' && $real ne $rel ? "$magic$real" : ());
   return 'cannot be checked, because git failed' if $rc;
   return 'cannot be an exception: git tracks it, or a file in it' if $o ne '';
+  if ($fold && $rel =~ /[^\x00-\x7f]/) { # git folds only a to z
+    ($o, $rc) = git($co->{top}, 'ls-files', '-z'); return 'cannot be checked, because git failed' if $rc;
+    require Encode; require Unicode::Normalize; my $f = sub { CORE::fc(Unicode::Normalize::NFC(Encode::decode('UTF-8', $_[0]))) }; my $r = $f->($rel);
+    return 'cannot be an exception: git tracks it, or a file in it' if grep { in_or_is($f->($_), $r) } split /\0/, $o;
+  }
   my $l = there($p) ? look($p) : { kind => 'missing' };
   return (refuse($p, $l), $l);
 }
