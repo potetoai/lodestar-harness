@@ -1228,7 +1228,7 @@ sub prompt {
     elsif ($l =~ /^(tat chot xoa|delete guard off)$/) { turn_off($proj); print "Lodestar: the owner turned the delete guard off in this project.\n" }
     elsif ($pasted && $l =~ /^(?:xoa|delete|cho\s+phep|allow)\s+[a-z0-9]{6}$/) { print "Lodestar: nothing was approved, because the message also holds the list. The owner types the code in a message of its own.\n" }
     elsif ($l =~ /^(xoa|delete|cho\s+phep|allow)\s+([a-z0-9]{6})$/) {
-      my ($type, $code) = ($1 =~ /^(xoa|delete)$/ ? 'delete' : 'allow', $2); my $list = read_list($code);
+      my ($word, $code) = ($1, $2); my $type = $word =~ /^(xoa|delete)$/ ? 'delete' : 'allow'; my $list = read_list($code);
       if (!$list) { print "Lodestar: $code is an unknown code (no list has it), so nothing was approved.\n" }
       elsif ($list->{type} ne $type) { print "Lodestar: nothing was approved, because $code is " . ($type eq 'allow' ? "a delete list. The owner approves it with: xóa $code (or: delete $code)\n" : "an exception list. The owner approves it with: cho phép $code (or: allow $code)\n") }
       elsif ($list->{status} eq 'used') { print "Lodestar: the list $code was used already, so nothing was approved. Make a new one.\n" }
