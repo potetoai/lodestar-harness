@@ -645,6 +645,198 @@ the Write tool gets no record, scratch folders are for those; after a killed
 changes the folder is not seen, because blocking it would stop
 `source .venv/bin/activate && pytest > out.txt`.
 
+## 5. Phase 3: the lint and the weekly report
+
+Neither part deletes, moves or blocks anything. The lint is advice on a file
+that is already written; the report is a list.
+
+Measured on this machine, 7 days: 830 MB of session records are read in 11 s
+with 6 readers side by side. They name 203 files made with the Write tool
+outside scratch: 71 are gone, 120 tracked by git, 12 left (3 of them plans of
+the runtime, 3 handoffs). `git status` with ignored files takes 16 s in one
+project, so the report finds ignored files only through the records.
+
+Full literal paths written with `>` in the same 7 days: 498, read in 9 s; about
+110 still exist outside scratch, 87 of them in the system temp folders.
+
+Files: `lint` in `delete-guard.sh` and `delete-guard.pl`, and a new
+`enforcement/agents/claude/global/scratch-report.sh`.
+
+### Phase 3 criteria
+
+Words.
+
+- A script is a file whose name ends in `.sh`, `.bash`, `.py`, `.js`, `.mjs`,
+  `.cjs`, `.ts`, `.ps1`, a `Makefile` or `*.mk`, or a file whose first line is
+  `#!` and names a shell, python or node.
+- A wide delete takes a folder with its content, or many files: shell `rm`
+  with a recursive flag or a wildcard, also behind `xargs`, `find` with
+  `-delete` or `-exec rm`; python `shutil.rmtree`; node `rm`, `rmSync`,
+  `rmdirSync` with `recursive`; PowerShell `Remove-Item` (`rm`, `ri`, `del`,
+  `rd`) with `-Recurse` or a wildcard. In a Makefile `$(RM)` with a recursive
+  flag or a wildcard counts too. In a shell script the text of `trap`, `eval`
+  and `bash -c` is read as shell too.
+- A dangerous place is `/`, a drive, the home folder, `~`, `.`, `..`, a bare
+  `*`, a path that climbs out with `..`, or one of these followed by only a
+  wildcard (`/*`, `~/*`, `./*`, `"$HOME"/*`, `C:/*`).
+
+The lint.
+
+- LR1. In every language a wide delete of a dangerous place is a finding,
+  also when written with `$HOME`, `${HOME:?}`, `$PWD` or `${X:?}/../y`.
+  `find .` is none when it also has a name or path filter. A literal path that
+  is no dangerous place is no finding, whether below the current folder
+  (`dist`) or in full (`/srv/app/cache`): it says what it deletes.
+- LR2. Shell and Makefile: a target that starts with a variable or a
+  substitution is a finding. It is none when written `${NAME:?}` or
+  `${NAME:-/literal}` with a literal that is no dangerous place, or when it is
+  the bare name (nothing after it) and every assignment of that name in the
+  file is `mktemp`. It is also none when the target starts with a sure name, written
+  `$X` or `${X}`, and does not climb out with `..`; LR1 goes first, so a bare
+  `$HOME` stays a finding. A name is sure when each of its assignments in the
+  file is one of:
+  - a value with a literal part, so that with every name and substitution in it
+    empty it is neither empty nor a dangerous place (`P=$H/app`). Text inside
+    `$( )` or `${X...}` is no literal part. Behind a name that is not sure, a
+    system folder (`$DESTDIR/usr`) does not count;
+  - a value that starts with a sure name and does not climb out (`H=$tmp/$1`);
+  - one `mktemp` call as the whole value, not behind `local`, `export` or the
+    like, which hide its failure, with `|| exit` or `|| return` right behind it;
+  - beside such a `mktemp`, exactly `$(cd "$X" && pwd)` of itself, with or
+    without `-P`.
+
+  `X=... command` is no assignment, nor is `local X` without a value. A name set
+  in another way (`read`, `mapfile`, `for`, `getopts`, `printf -v`, `unset`,
+  `+=`, an array) is not sure. When something follows the name in the target, one
+  assignment must stand outside `if`, `case`, loops and `&&` or `||`; a function
+  body counts as outside, a subshell or `$( )` does not, and `bash -c '...'` is
+  a script of its own, where no name of the file is sure. A value with a blank in it counts only for a target in
+  quotes. In a Makefile `$(NAME)` is a finding only when the file
+  gives the name no literal value that is not empty.
+- LR3. Python and node: a target is a finding only when it comes from outside
+  the program, in the call itself or by an assignment of that name in the same
+  file: the environment, the program's arguments, the home folder or the
+  current folder, with nothing literal joined to it. PowerShell: a variable
+  followed by a separator (`"$x\*"`), because an empty one then means the drive;
+  `$PSScriptRoot` with a literal folder after it is none.
+  Any other name is no finding: these languages have no short safe form, and a
+  finding on every call would teach agents to silence it.
+- LR4. Comments, and text that is only printed or searched for, are no
+  finding. `delete-ok: <reason>` in a comment on the same line or the line
+  above silences a finding; without a reason it does not.
+- LR5. `delete-guard.sh lint <file>...` prints `<file>:<line>: <why> <fix>` per
+  finding, and `<file>: not checked, <why>` for a file it cannot read or
+  parse, and goes on with the others. Exit 2 when any file was not checked,
+  else 1 with findings, else 0. It changes nothing. An agent can run it
+  directly in a project where the guard is on.
+- LR6. After Edit or Write of a script the hook shows the agent the findings on
+  lines that this edit wrote, never on older lines. It works when the guard is
+  on in the project of the session or of the file. It says that the file is
+  written and what to change. No finding, a file it cannot parse, another file
+  kind, or the guard off in both: silent.
+- LR7. The hook starts no program when no word of a wide delete is anywhere in
+  its input (the patch in it holds the whole changed line), or the guard is on
+  nowhere. An edit that only turns `${X:?}` into `$X` in a delete line is found,
+  also when the input does not hold the old file. An error or a hang (5 s) of the lint is silent and
+  never fails the edit.
+- LR8. `install.sh` adds the hook on PostToolUse for `Edit` and `Write`, keeps
+  every other hook, is safe to repeat, and replaces its own entry at an old
+  path.
+- LR9. Before the merge the lint runs over all tracked scripts of this
+  repository and of the projects on this machine, reading only. The plan gets
+  the counts per language: findings, and how many of them are false alarms: the
+  target cannot be empty or a dangerous place on any path through the script.
+  When more than a third are false, the rule that causes most of them is
+  narrowed first, with a narrowed critic run.
+
+The report. Its period starts when the last report without a gap in the records
+started, and is at least 7 and at most 30 days; the first one takes 7 days.
+
+- LR10. `scratch-report.sh make` reads the session records of the period,
+  subagents included, in `~/.claude`, `$CLAUDE_CONFIG_DIR` and the Orca profile
+  folders. Links are followed and each real folder is read once.
+- LR11. List "made by an agent": each file whose Write call has a result that
+  says it was created. List "written by an agent, may have been there before":
+  each full literal path that a Bash command writes with `>` (`>>` does not
+  count). Both only for a regular file that still exists, lies outside every
+  scratch root, and is in no git repository or worktree (listed in
+  `projects.txt` or not), or is ignored by git there. A relative or variable
+  target of `>` is counted, not listed.
+- LR12. List "not committed yet, may be work in progress": for each project in
+  `projects.txt`, the Lodestar repository, and each worktree of them, files
+  that git neither tracks nor ignores and that changed in the period, also
+  when an agent made them; and files that a Write call or `>` names (as in LR11)
+  in any other repository, when git there neither tracks nor ignores them. List
+  "scratch folders left over": active for more than 7 days.
+- LR13. Not listed: `.ai/` files of a project, and files in a Claude profile. A
+  path is in one list only, once, in full, with size and day (a folder with its
+  day only), grouped by project or "no project". Spellings of one file (`D:\x`,
+  `D:/x`, `/d/x`, `/tmp/x`) count as one. At most 40 lines per
+  project, then "and N more". Control characters in a name are escaped. The
+  report is the same with 1 reader and with 6.
+- LR14. It deletes and changes nothing but its own files in `~/.lodestar`: a
+  project's git index stays byte for byte the same. It sends nothing anywhere,
+  copies no file content or command text, and does not run `scratch.sh list`.
+- LR15. Reading the records may take 5 minutes and each project 60 s, also on
+  a system without `timeout`. What could not be read (a project, a profile, a
+  damaged record, a limit reached) is named at the top of the report, and then
+  it never says that nothing is left. An unfinished last line of a record file
+  is no damaged record. A folder of `projects.txt` that is gone
+  or is not git is no failure; they are counted on one line.
+- LR16. A report is good when it was written whole, also with named gaps. A
+  session start in the Lodestar repository starts `make` in the background when
+  the last good report is 7 days old or older, and does not wait for it. Two
+  starts at once make one report. A run that was killed leaves the old report
+  whole; its lock counts as left over once it is older than the longest run
+  LR15 allows. When the last try is over (no lock, or one left over) and left no
+  good report, the next session start
+  says so in one line with the path of its log, and tries again.
+- LR17. The next session start there shows a finished report once, at most 30
+  lines: the totals of each list, one line with a count per kind of gap, then
+  items as far as they fit, "and N more", and the path of the whole file. It says: tell the owner;
+  delete nothing without their word; put no path or project name of it in a
+  commit, a PR or a tracked file. An empty report without gaps is not shown.
+- LR18. Tests run as in SC14: own home, profiles, roots, records and projects
+  in one temp folder; no real one is read or written.
+
+Accepted limits: the lint does not see a delete built from strings or hidden in
+a helper, nor `git clean`, `rsync --delete` and `robocopy /MIR` in a script, and
+in python and node it lets a wrong name pass (LR3); an edit that makes an older
+delete line unsafe from another line is not told (LR6); files made by a program
+(`mktemp`, a test run, `curl -o`) and relative targets of `>` are seen only when
+they lie in a project and git does not ignore them.
+
+### Phase 3 review
+
+- Run 1 (full, 2026-12-26): did not read the phase 1 and 2 criteria but SC14, the tests, `rules/`; Linux and macOS not run.
+- BLOCKER: an edit of only the target holds no delete word, so the hook would not start. Fixed (LR7).
+- MAJOR: the live guard would block `lint`. Fixed (LR5).
+- MAJOR: a file that cannot be parsed read as clean. Fixed (LR5).
+- MAJOR: `mktemp` and `${X:?}` exempted too much. Fixed (LR1, LR2).
+- MAJOR: full and home literals undefined. Fixed (Words, LR1).
+- MAJOR: noise in python and node, no data on false alarms. Fixed (LR3, LR9).
+- MAJOR: scripts in scratch missed. Fixed (LR6).
+- MAJOR: files of the owner listed as made by an agent. Fixed (LR11).
+- MAJOR: parallel readers mix lines. Fixed (LR13).
+- MAJOR: `>` never measured, its folder unclear. Fixed: full paths only (LR11), measured below.
+- MAJOR: days between two reports lost. Fixed (period).
+- MAJOR: "good report" undefined, gone folders. Fixed (LR15, LR16).
+- MAJOR: a leftover lock stops the report. Fixed (LR16).
+- MAJOR: the shown lines can hide gaps. Fixed (LR17).
+- MAJOR: `git status` writes the index. Fixed (LR14).
+- MAJOR: the Lodestar repository was not looked at. Fixed (LR12).
+- MINOR: work in progress, privacy, which profiles, no `timeout` on macOS, `trap` text, `xargs rm`. Fixed (LR10, LR12, LR15, LR17, Words).
+
+- Run 2 (full, 2026-12-26): did not read the phase 2 criteria, the tests, `rules/`, `gh-sweep.sh`; Linux and macOS not run. No BLOCKER.
+- MAJOR: `rm -rf /*` and `~/*` read as clean. Fixed (Words).
+- MAJOR: unfinished work listed as leftovers. Fixed (LR11, LR12).
+- MAJOR: a size per scratch folder is the slow walk again. Fixed (LR13).
+- MINOR: old file in the hook input, what `>` counts, spellings, the period, a run that always fails, a lock by age, many gaps, safe forms, what a false alarm is. Fixed (LR2, LR3, LR7, LR9, LR11, LR13, LR16, LR17, period); an older line made unsafe is an accepted limit.
+
+- Run 3 (narrowed, 2026-12-26): the criteria changed after run 2; nothing else read, no diff. The last run of the limit; its fixes only make the text stricter or clearer, so they were made as proposed (decision of 2026-12-25), without a further run. No BLOCKER.
+- MAJOR: "project" undefined, so work in another repository was called a leftover. Fixed (LR11, LR12).
+- MINOR: a run still at work read as failed; a half-written last record line read as damage. Fixed (LR16, LR15).
+
 ## Progress log
 
 | Date | Phase | PR |
@@ -668,6 +860,15 @@ changes the folder is not seen, because blocking it would stop
 | 2026-12-26 | Phase 2b: criteria EX1 to EX12 written; critic runs 1 to 3 found 5 BLOCKER and 15 MAJOR, all fixed | |
 | 2026-12-26 | Phase 2b: failing tests, then built; review of da345d2 found 3 MAJOR, 7 MINOR, fixed with tests; replay 1126 of 17,783 blocked (6%) | #286 |
 | 2026-12-26 | Phase 2b: review 2 found 2 MAJOR, 3 MINOR, fixed with tests but one MINOR (accepted); review 3 approved, its 3 MINOR are debt (PR text) | #286 |
+| 2026-12-26 | Phase 3: criteria LR1 to LR15 written; critic run 1 found 1 BLOCKER, 16 MAJOR; rewritten as LR1 to LR18; run 2 found 3 MAJOR, run 3 found 1, all fixed | |
+| 2026-12-26 | Phase 3: failing tests for LR1 to LR8 and LR10 to LR18; lint and report built; one test fixture is wrong and waits for the owner (a script with two quotes is no broken script) | |
+| 2026-12-26 | Phase 3: owner typed "duyệt sửa test enforcement/test-delete-guard-3.sh". Fixture fixed in LR5 and LR6: the file "it cannot parse" had two quotes, so it was valid shell; now it has one and is really open. The checks are unchanged. Review 1: 3 MAJOR, 8 MINOR; failing tests for them in `test-delete-lint.sh` | |
+| 2026-12-26 | Phase 3: all findings of review 1 fixed; `readers` that ran under `nohup` had the same signal fault and are fixed too | |
+| 2026-12-26 | Phase 3, LR9, run by the owner over 2306 tracked scripts: 36 findings, all in shell, 33 of them false (names that the file itself gives a full path); python, node, PowerShell, Makefile: none. 8 files not checked (4 copies each of `merge-pr.sh` and `guard-install.sh`, quotes the reader cannot split). LR2 narrowed to names that are not sure | |
+| 2026-12-26 | Phase 3: narrowed critic run on LR2: 1 BLOCKER, 6 MAJOR, 4 MINOR (failure hidden by `local`, `..` in a value, values of several words, `X=1 command`, assignments that may not run, system folders); all in the text and tested. Stricter than proposed: `D="build dist"; rm -rf $D` stays a finding | |
+| 2026-12-26 | Phase 3: review 2 (of b53d224): 2 MAJOR, 4 MINOR, all fixed with tests (names after `case`, a line break after `&&`, `bash -c`, subshells, circles, an open comment) | |
+| 2026-12-26 | Phase 3: review 3 (of a310315) approved, 1 MINOR (a false finding after `&& (cmd)`, also after `&& ((n++))`) fixed with tests; the test for the open comment came only now | |
+| 2026-12-26 | Phase 3, LR9, second run by the owner (762fdbb, the same 2306 scripts): 13 findings, all in shell, 10 of them false: 6 in `test-delete-guard-2.sh` (names come from the file that sources it), 4 in `test.sh` (the same name is a loop variable elsewhere). In the projects: 1 finding, not false. The same 8 files not checked. Still more than a third false; a second narrowing or accepting it is the owner's choice | |
 
 ## Decision log
 

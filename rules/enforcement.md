@@ -235,6 +235,14 @@ Every rule:
   project whose sweep fails (offline) keeps its old time, and the next
   session retries it. Find the cause: a Lodestar fault is fixed here, a project
   slip goes to that project's session as a prompt for the owner.
+- **Weekly scratch report:** in lodestar-harness, a session start also runs
+  `scratch-report.sh` (global hook folder) in the background when the last
+  report is 7 days old. It reads the session records and the listed projects
+  and writes `~/.lodestar/scratch-report.txt`: files that agents made outside
+  the scratch folders, files not committed yet, scratch folders left over. The
+  next session shows it once. It deletes nothing; delete an item only with the
+  owner's word, and put no path or project name of it in a commit, a PR or a
+  tracked file.
 - **Sweep:** maintenance looks through git and PR history for mistakes the hook
   missed (fix commits on fresh code, reverts, PRs with requested changes).
 - **Second time = machine rule.** When a tag appears a second time, the
