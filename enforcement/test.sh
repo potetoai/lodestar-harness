@@ -2791,4 +2791,5 @@ bash "$here/test-scratch.sh" || failed=1
 bash "$here/test-scratch-2.sh" || failed=1
 bash "$here/test-delete-guard.sh" || failed=1
 bash "$here/test-scratch-report.sh" || failed=1
+bash "$here/test-delete-lint.sh" || failed=1
 [ $failed = 0 ] && echo "All tests passed." || { echo "Some tests failed."; exit 1; }

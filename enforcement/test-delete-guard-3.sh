@@ -279,7 +279,7 @@ E
   sec; local F=$H/files; mkdir -p "$F/folder"
   echo 'rm -rf dist' > "$F/clean.sh"
   printf 'ls\n\nrm -rf "$X"\nrm -rf "$Y"\n' > "$F/two finds.sh"
-  printf 'ls\necho "never closed\nrm -rf "$X\n' > "$F/broken.sh"
+  printf 'ls\necho "never closed\nrm -rf $X\n' > "$F/broken.sh"
   printf 'ls\r\nrm -rf "$X"\r\nrm -rf dist\r\n' > "$F/crlf.sh"
   run gd lint "$F/clean.sh"; t 'LR5 no finding: exit 0 and no output' eval '[ "$rc" = 0 ] && [ -z "$out$err" ]'
   before=$(tree "$F"); run gd lint "$F/clean.sh" "$F/two finds.sh"
@@ -332,7 +332,7 @@ part_linthook() {
   printf 'rm -rf "$OLDER"\nls\nrm -rf "$NEWER"\n' > "$f"; post Write "$f" 2 'ls -l' 'rm -rf "$NEWER"'
   t 'LR6 Write over an older file: only the new line' eval 'told "tool\.sh:3" && ! said "tool\.sh:1([^0-9]|$)"'
   printf 'rm -rf dist\n' > "$f"; post Write "$f" 0 '' ''; t 'LR6 no finding: silent' silent
-  printf 'echo "never closed\nrm -rf "$X\n' > "$f"; post Write "$f" 0 '' ''; t 'LR6 a file it cannot parse: silent' silent
+  printf 'echo "never closed\nrm -rf $X\n' > "$f"; post Write "$f" 0 '' ''; t 'LR6 a file it cannot parse: silent' silent
   printf 'rm -rf "$X"\n' > "$P/notes.md"; post Write "$P/notes.md" 0 '' ''; t 'LR6 another file kind: silent' silent
   printf '#!/usr/bin/env bash\nrm -rf "$X"\n' > "$P/tool"; post Write "$P/tool" 0 '' ''; t 'LR6 a script known by its first line' told 'tool:2'
   printf 'import shutil, sys\nshutil.rmtree(sys.argv[1])\n' > "$P/tool.py"; post Write "$P/tool.py" 0 '' ''; t 'LR6 a python script' told 'tool\.py:2'

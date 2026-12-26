@@ -842,6 +842,7 @@ they lie in a project and git does not ignore them.
 | 2026-12-26 | Phase 2b: review 2 found 2 MAJOR, 3 MINOR, fixed with tests but one MINOR (accepted); review 3 approved, its 3 MINOR are debt (PR text) | #286 |
 | 2026-12-26 | Phase 3: criteria LR1 to LR15 written; critic run 1 found 1 BLOCKER, 16 MAJOR; rewritten as LR1 to LR18; run 2 found 3 MAJOR, run 3 found 1, all fixed | |
 | 2026-12-26 | Phase 3: failing tests for LR1 to LR8 and LR10 to LR18; lint and report built; one test fixture is wrong and waits for the owner (a script with two quotes is no broken script) | |
+| 2026-12-26 | Phase 3: owner typed "duyệt sửa test enforcement/test-delete-guard-3.sh". Fixture fixed in LR5 and LR6: the file "it cannot parse" had two quotes, so it was valid shell; now it has one and is really open. The checks are unchanged. Review 1: 3 MAJOR, 8 MINOR; failing tests for them in `test-delete-lint.sh` | |
 
 ## Decision log
 
