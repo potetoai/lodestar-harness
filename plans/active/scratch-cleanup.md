@@ -867,6 +867,7 @@ they lie in a project and git does not ignore them.
 | 2026-12-26 | Phase 3, LR9, run by the owner over 2306 tracked scripts: 36 findings, all in shell, 33 of them false (names that the file itself gives a full path); python, node, PowerShell, Makefile: none. 8 files not checked (4 copies each of `merge-pr.sh` and `guard-install.sh`, quotes the reader cannot split). LR2 narrowed to names that are not sure | |
 | 2026-12-26 | Phase 3: narrowed critic run on LR2: 1 BLOCKER, 6 MAJOR, 4 MINOR (failure hidden by `local`, `..` in a value, values of several words, `X=1 command`, assignments that may not run, system folders); all in the text and tested. Stricter than proposed: `D="build dist"; rm -rf $D` stays a finding | |
 | 2026-12-26 | Phase 3: review 2 (of b53d224): 2 MAJOR, 4 MINOR, all fixed with tests (names after `case`, a line break after `&&`, `bash -c`, subshells, circles, an open comment) | |
+| 2026-12-26 | Phase 3: review 3 (of a310315) approved, 1 MINOR (a false finding after `&& (cmd)`, also after `&& ((n++))`) fixed with tests; the test for the open comment came only now | |
 
 ## Decision log
 

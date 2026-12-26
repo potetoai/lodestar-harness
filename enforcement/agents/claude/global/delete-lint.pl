@@ -27,7 +27,7 @@ use warnings;
   # {in} holds one entry per open if, loop, case, { and (: 1 when what is inside may not run
   sub maybe { my $o = shift; ($o->{last} // '') =~ /^(?:&&|\|\|)$/ ? 1 : 0 }
   sub start { my $o = shift; my $new = !$o->{cmd}; $o->SUPER::start; $o->{cmd}{maybe} = $o->maybe || grep({ $_ } @{$o->{in} // []}) ? 1 : 0 if $new }
-  sub inner { my ($o, $close) = @_; my $last = $o->{last}; push @{$o->{in}}, 1; $o->{last} = ''; $o->SUPER::inner($close); pop @{$o->{in}}; $o->{last} = $last }
+  sub inner { my ($o, $close) = @_; my @was = @$o{'last', 'after'}; push @{$o->{in}}, 1; $o->{last} = ''; $o->SUPER::inner($close); pop @{$o->{in}}; @$o{'last', 'after'} = @was }
   sub case { my $o = shift; push @{$o->{in}}, 1; $o->SUPER::case; pop @{$o->{in}} } # it reads its own esac
   sub word {
     my $o = shift; my $first = $o->{cmd} && !@{$o->{cmd}{words}}; my $w = $o->SUPER::word(@_); $w->{src} = substr $o->{s}, $w->{from}, $o->{p} - $w->{from};
@@ -35,7 +35,10 @@ use warnings;
     return $w;
   }
   sub finish {
-    my ($o, $op) = @_; my $n = @{$o->{out}}; $o->SUPER::finish($op); $o->{last} = $op unless $op eq "\n" && @{$o->{out}} == $n; return if @{$o->{out}} == $n;
+    my ($o, $op) = @_; my $n = @{$o->{out}}; $o->SUPER::finish($op);
+    # a line break right after && goes on with it; after "&& (cmd)" or "&& ((n++))" it ends the list
+    my $goes_on = $op eq "\n" && @{$o->{out}} == $n && substr($o->{s}, $o->{after} // 0, $o->{p} - ($o->{after} // 0)) =~ /^(?:\s|\\\n|#[^\n]*)*+$/;
+    $o->{last} = $op unless $goes_on; $o->{after} = $o->{p} + ($goes_on ? 0 : length $op); return if @{$o->{out}} == $n;
     my $c = $o->{out}[-1]; $c->{line} = $o->line_at($c->{from}); $c->{end} = $c->{line} + lines($c->{raw});
     $_->{line} = $o->line_at($_->{from}) for @{$c->{words}};
   }
