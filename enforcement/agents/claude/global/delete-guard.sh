@@ -37,8 +37,9 @@ if [ "$1" = lint-hook ]; then
   [ -s "$inbox/delete-guard/on.txt" ] && [ -n "$in" ] || exit 0
   shopt -s nocasematch
   wide='-delete|rmtree|(^|[^a-z0-9_])(rm|rmsync|rmdir|rmdirsync|remove-item|ri|rd|del|erase)([^a-z0-9_]|$)'
-  # JSON writes a tab or a line break as \t or \n, right before the word.
-  if [ ${#in} -le 102400 ]; then text=${in//\\[nrt]/ }; [[ $text =~ $wide ]] || exit 0; fi
+  # JSON writes a tab or a line break as \t or \n, right before the word, and
+  # a backslash as two: \rm is there as \\rm.
+  if [ ${#in} -le 102400 ]; then text=${in//\\\\/ }; text=${text//\\[nrt]/ }; [[ $text =~ $wide ]] || exit 0; fi
   # The lines this edit wrote: all, their numbers from the patch, or "find".
   # shellcheck disable=SC2016 -- jq variables
   fields='(.tool_response | if type == "object" then . else {} end) as $r | [.cwd, .tool_input.file_path,

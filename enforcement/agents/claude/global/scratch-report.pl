@@ -25,6 +25,9 @@ my @KIND_ORDER = qw(limit project profile file ledger damaged);
 sub gap { my ($kind, $text, $n) = @_; push @{$gap{$kind}}, [$text, $n // 1] }
 sub gap_count { my $n = 0; $n += $_->[1] for @{$gap{$_[0]} // []}; $n }
 
+# on_signal <what to do>: a signal that nohup or the shell turned off stays off
+sub on_signal { for (qw(INT TERM HUP)) { $SIG{$_} = $_[0] unless ($SIG{$_} // '') eq 'IGNORE' } }
+
 # --- small helpers ----------------------------------------------------------------
 sub shown { # a path for people: no control characters, no marks that turn the text around
   my $t = shift; my $hex = sub { join '', map { sprintf '\\x%02x', ord } split //, $_[0] };
@@ -181,7 +184,7 @@ sub collect {
   for my $i (0 .. $n - 1) {
     my $pid = fork; die "cannot start a reader: $!\n" unless defined $pid;
     if (!$pid) {
-      $SIG{$_} = 'DEFAULT' for qw(INT TERM HUP);
+      on_signal('DEFAULT');
       my $ok = eval {
         local $SIG{__WARN__} = sub { }; open(my $out, '>:raw', "$file.part$i") or die; my $left = @{$share[$i]};
         for my $f (@{$share[$i]}) { last if time >= $deadline || !read_records($f, $from, $deadline, $out); $left-- }
@@ -212,12 +215,13 @@ sub collect {
 
 # --- git, with a time limit that needs no other program -------------------------------------
 # git_until <deadline> <folder> <arguments>: the output, or undef; $why says why.
-my $why = '';
+# git leaves out a folder that it cannot open and still ends well: $closed counts them.
+my ($why, $closed) = ('', 0);
 sub git_until {
   my ($deadline, $dir, @args) = @_; alive(); $why = "it took more than $project_limit seconds"; return if time >= $deadline;
   my @cmd = ('git', '-C', $dir, '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'core.quotepath=off', @args);
   my $pid = open(my $h, '-|'); if (!defined $pid) { $why = 'git cannot be started'; return }
-  if (!$pid) { setpgrp(0, 0); $SIG{$_} = 'DEFAULT' for qw(INT TERM HUP); open STDERR, '>', '/dev/null'; open STDIN, '<', '/dev/null'; { no warnings; exec { $cmd[0] } @cmd } POSIX::_exit(127) }
+  if (!$pid) { setpgrp(0, 0); on_signal('DEFAULT'); @ENV{qw(LC_ALL LANGUAGE)} = ('C', 'C'); open STDERR, '>', "$file.giterr"; open STDIN, '<', '/dev/null'; { no warnings; exec { $cmd[0] } @cmd } POSIX::_exit(127) }
   my ($o, $done) = ('', 0);
   while (time < $deadline) {
     my $bits = ''; vec($bits, fileno $h, 1) = 1; next unless select($bits, undef, undef, 0.5) > 0;
@@ -226,7 +230,8 @@ sub git_until {
   my $rc;
   while ($done) { if (waitpid($pid, POSIX::WNOHANG())) { $rc = $?; last } last if time >= $deadline; select undef, undef, undef, 0.01 }
   if (!defined $rc) { kill 'KILL', -$pid; kill 'KILL', $pid; waitpid $pid, 0; { local $?; close $h } return }
-  { local ($?, $!); close $h } if ($rc) { $why = 'git cannot read it'; return } return $o;
+  { local ($?, $!); close $h } if ($rc) { $why = 'git cannot read it'; return }
+  $closed = () = (slurp("$file.giterr") // '') =~ /could not open directory/g; return $o;
 }
 
 # --- repositories (LR11, LR12) ----------------------------------------------------------------
@@ -245,10 +250,11 @@ sub scan_project { # the files of a worktree that git neither tracks nor ignores
   my ($top, $deadline, $name, $add) = @_;
   my $o = git_until($deadline, $root_name{$top}, 'ls-files', '-z', '--others', '--exclude-standard');
   return fail($top, $name) unless defined $o;
+  gap('project', shown($name) . ": git cannot open $closed of its folders") if $closed;
   my $n = 0;
   for my $rel (split /\0/, $o) {
     if (!(++$n % 200) && time >= $deadline) { $why = "it took more than $project_limit seconds"; return fail($top, $name) }
-    next if $rel =~ m{/$} || $rel =~ m{(?:^|/)\.ai/}; my $p = "$root_name{$top}/$rel"; my @s = lstat $p; next unless @s && (-f _ || -l _) && $s[9] >= $since;
+    next if $rel =~ m{/$} || $rel =~ m{(?:^|/)\.ai/}; my $p = "$root_name{$top}/$rel"; next if inside($fold ? lc $p : $p, @profiles); my @s = lstat $p; next unless @s && (-f _ || -l _) && $s[9] >= $since;
     $add->('work', $p, $top, \@s);
   }
 }
@@ -369,7 +375,7 @@ sub make_report { # make_report [if-due]: with it, silent, and only when a repor
   my $if_due = ($_[0] // '') eq 'if-due'; require Fcntl;
   die "HOME is not set\n" if $home eq ''; mkdir $inbox unless -d $inbox;
   if (!take_lock()) { return if $if_due; die "another report is being made ($file.lock)\n" }
-  $SIG{$_} = sub { die "stopped\n" } for qw(INT TERM HUP);
+  on_signal(sub { die "stopped\n" });
   my $ok = eval {
     if ($if_due && !due()) { drop_lock(); return 1 }
     unlink glob_parts(); open(my $log, '>', "$file.log") or die "cannot write $file.log: $!\n"; print {$log} "started $started\n"; close $log;
@@ -380,7 +386,7 @@ sub make_report { # make_report [if-due]: with it, silent, and only when a repor
     print shown(real($inbox)) . "/scratch-report.txt\n" unless $if_due; 1 };
   my $err = $@; unlink glob_parts(); drop_lock(); die $err unless $ok;
 }
-sub glob_parts { opendir(my $d, $inbox) or return (); map { "$inbox/$_" } grep { /^scratch-report\.(?:part\d+|(?:txt|show)\.new)$/ } readdir $d }
+sub glob_parts { opendir(my $d, $inbox) or return (); map { "$inbox/$_" } grep { /^scratch-report\.(?:part\d+|giterr|(?:txt|show)\.new)$/ } readdir $d }
 
 # --- the start of a session (LR16, LR17) --------------------------------------------------------------
 sub last_try_failed { my $t = slurp("$file.log") // ''; $t =~ /\S/ && $t !~ /^good report \S+\s*\z/m }
