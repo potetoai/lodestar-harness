@@ -474,6 +474,23 @@ the list as the agent shows it; forms no criterion names, such as
 `uv run python -c`, `su -c`, `flock`, `busybox mv`, `coproc`, and in PowerShell `iex`,
 `return` or `&` before a covered form.
 
+### Phase 2b review
+
+- Run 1 (full, 2026-12-26): did not read parts of `delete-guard.pl` and `scratch.sh`, most of the tests; replay not run.
+- BLOCKER: an agent can feed the owner's typed line to the hook itself, so it could approve its own list. Fixed (EX6).
+- BLOCKER: `make dist -- mv -n public dist` or `git stash pop` records the owner's files as made. Fixed (EX6, limits).
+- MAJOR: the checks of `allow` were not repeated by `make` and `drop`. Fixed (Words "fit", EX2 to EX4).
+- MAJOR: a git failure read as "not tracked". Fixed (Words).
+- MAJOR: without git, or with the home folder as a repository, projects mix. Fixed (Words).
+- MAJOR: another project cloned to the same path inherits the entries. Fixed (Words).
+- MAJOR: something there without a record was not stated. Fixed (EX3).
+- MAJOR: a redirect outside `make` empties the file first. Fixed (EX3).
+- MAJOR: lost updates between two commands. Fixed (EX8).
+- MAJOR: EX10 would block valid input that ends in a line break, and the owner's messages. Fixed.
+- MAJOR: EX11 left a choice open for `source`. Fixed: an accepted limit.
+- MAJOR: EX9 contradicted DG13. Fixed, with the measured times.
+- MINOR: killed `make`, its environment, a record that cannot be written, a half-failed `drop`, nested entries of two lists, what the owner reads, entries of a removed worktree, `CLAUDE_CONFIG_DIR` empty or in the tests. Fixed (EX1 to EX5, EX12).
+
 ### Phase 2b criteria
 
 The exception list: files a task surely needs to make and delete again, such
@@ -484,76 +501,107 @@ A blocked `rm` stays blocked and names that way.
 
 Words.
 
-- The checkout is the resolved top folder of the git worktree that holds a
-  folder; without git, the folder where the entry was made. Two worktrees are
-  two checkouts, and so are a project and a repository inside it.
-- An entry is one full path of a file or folder, one checkout, and a reason,
-  approved by the owner. A command uses an entry only when it names exactly
-  that path (links resolved, `C:\`, `C:/` and `/c/` as one, letter case as in
-  phase 2a) and runs in that checkout. A path inside a listed folder is no
-  entry of its own.
+- The checkout is the resolved top folder of the git worktree that holds the
+  current folder. Two worktrees are two checkouts, and so are a project and a
+  repository inside it. Exceptions work only in a checkout that git can read
+  and whose top is not, and does not hold, the home folder; elsewhere every
+  command of this section refuses and points to scratch folders.
+- An entry is one full path of a file or folder, its checkout, the project of
+  the checkout in the sense of DG1, a reason and a date, approved by the owner.
+  It counts only when a command names exactly that path (links resolved, `C:\`,
+  `C:/` and `/c/` as one, letter case as in phase 2a) and runs in that checkout
+  of that project. A path inside a listed folder is no entry of its own.
+- A path is fit when it is literal and full, strictly inside the checkout, not
+  in another repository inside it, not reached through a link, not and not
+  holding a file git tracks, and not refused by DG10, except that it may be
+  missing. When git fails, no path is fit.
 - The fingerprint is what DG12 compares: kind, size, time, and for a folder
   the same list of files with their sizes and times; for a single file also
   its content.
 
 - EX1. `delete-guard.sh allow <file>`, run in a checkout, reads lines as `ask`
-  does (DG10) and prints a numbered list with full path, whether something is
-  there now, and the reason, then a code and the line the owner types. It
-  makes no code, and says which item, for everything DG10 refuses except that
-  the path may be missing, and for a path that is not strictly inside the
-  checkout of the current folder, lies in another repository inside it, goes
-  through a link, is or holds a file git tracks, or is on the list already.
+  does (DG10) and prints the project folder, a numbered list with full path,
+  whether something is there now, and the reason, one plain sentence that the
+  approval lasts and covers every later delete of what the agent made there,
+  then a code and the line the owner types. It makes no code, and says which
+  item, when a path is not fit, has no reason, is there twice, or is, holds or
+  lies in another item or an existing entry of the checkout.
 - EX2. Only a line the owner types makes the entries: `cho phép <code>` or
   `allow <code>`, with the rules of DG11 on who types, spelling, one use and 7
-  days. `xóa <code>` for such a list, and `cho phép <code>` for a list of
-  `ask`, approve nothing and say so. `move` refuses a list of `allow`.
+  days. A message that also holds the printed list approves nothing. The check
+  of EX1 is made again at that moment; if an item fails, no entry is made and
+  the message says why. `xóa <code>` for such a list, and `cho phép <code>` for
+  a list of `ask`, approve nothing and say so. `move` refuses a list of `allow`.
 - EX3. `delete-guard.sh make <path>... -- <command>` runs the command in the
-  current folder and returns its exit code. It runs nothing, and says why,
-  when a path has no entry, or when something is there that does not match
-  its record. Before the command it drops the old records of these paths;
+  current folder, with the caller's environment, input and output unchanged,
+  and returns its exit code. It runs nothing, and says why, when a path has no
+  entry or is not fit, or when something is there that has no record or
+  differs from its record. The command must write the file itself: for an
+  empty file without a record the message says that a redirect outside `make`
+  causes this. Before the command it removes the old records of these paths;
   after it, whatever its exit code, it records the fingerprint of each path
-  that is there. A `make` that is killed leaves no record.
+  that is there, is fit and still has an entry. If a record cannot be written,
+  the exit code stays that of the command and an error says so. A `make` that
+  is killed leaves no record; the refusal that follows names `ask`.
 - EX4. `delete-guard.sh drop <path>...` moves each path to the scratch trash as
   DG12 does (rename only, a list of the original paths, the log,
-  `scratch.sh restore`), without a question. It first checks every path:
-  it has an entry, the record's fingerprint is the one on disk now, git tracks
-  nothing in it, and DG10 does not refuse it. If one fails, nothing is moved
-  and the message names it, says why, and names `ask`. After it the record is
-  gone. So a file that was there before, or that anyone changed since, needs
-  the owner's approval like any other.
+  `scratch.sh restore`), without a question. It first checks every path: it has
+  an entry, is fit, is there, and has a record whose fingerprint is the one on
+  disk now. If one fails, nothing is moved and the message names it, says why,
+  and names `ask`. A path that moved loses its record; one whose move failed
+  stays whole, keeps its record and is named. So a file that was there before,
+  or that anyone changed since, needs the owner's approval like any other.
 - EX5. `delete-guard.sh exceptions` prints the entries of the checkout, with
-  reason, date and whether a record exists. `forget <path>` removes an entry
-  and its record; an agent may do that, because it only makes the rule stricter.
-- EX6. The guard reads what follows `--` in `make` as DG8 reads `scratch.sh
-  run`: a command of its own, not the first one. Entries and records lie in
-  the state folder, so DG7 protects them. `make`, `drop`, `allow`,
-  `exceptions` and `forget` pass the guard.
+  reason, date and whether a record exists; `exceptions --all` those of every
+  checkout, with the checkout. `forget <path>`, with a full path from anywhere,
+  removes an entry and its record; an agent may do that, because it only makes
+  the rule stricter.
+- EX6. What passes the guard, in the Bash tool. `make`, `drop`, `allow`,
+  `exceptions`, `forget`, `ask`, `move`, `on` and `replay` of `delete-guard.sh`
+  pass. Its `hook`, and `delete-guard.pl` run directly, are blocked where the
+  guard is on: they could play the owner's typed line. What follows `--` in
+  `make` is read as DG8 reads `scratch.sh run`: a command of its own, not the
+  first one. There `mv` of a source outside own scratch, also with `-n`, `git
+  stash pop` and `git stash apply` are blocked, so that files of the owner do
+  not get a record. Entries and records lie in the state folder, so DG7
+  protects them.
 - EX7. When a blocked `rm` names a literal path that has an entry in this
   checkout, the message says `delete-guard.sh drop <path>`.
-- EX8. A damaged entry or record counts as none. Each is written to a new file
-  and renamed over the old one, so two commands at once leave each file whole.
+- EX8. Each entry and each record is a file of its own, written new and renamed
+  into place. A damaged one counts as none. Two commands at once on different
+  entries both take effect. An entry that `forget` removed does not come back
+  through a `make` or an approval of another list.
 
 Small fixes of the guard in the same pull request:
 
-- EX9. A command over 100 KB, in a machine where the guard is on somewhere,
-  goes straight to the full check, without the word check of the hook script.
-  The answer still comes within the 10 seconds of DG13, or the call is
-  blocked. A project where the guard is off still passes.
-- EX10. An input that does not end in `}` was cut off. If it holds a covered
-  word it is blocked; else it passes with the visible error of a missing input.
+- EX9. A tool call over 100 KB goes straight to the full check, without the
+  word check of the hook script, when the guard is on somewhere on the
+  machine. For such a call this replaces the last sentence of DG13: it starts
+  programs, and if one fails or hangs the call is blocked, in any project. With
+  working tools, a call without a covered word and one in a project where the
+  guard is off still pass. Measured for the hook now: 0.96 s at 100 KB, 3.8 s
+  at 300 KB, 21.8 s at 1 MB; the full check alone at most 4.2 s at 1 MB.
+- EX10. A tool call whose input does not end in `}`, white space after it
+  aside, was cut off. If it holds a covered word it is blocked; else it passes
+  with the visible error of a missing input. The owner's messages are not
+  touched by this.
 - EX11. A redirect on `eval` itself uses the folder from before the `eval`:
-  `eval 'x' > new.txt` passes. After `source` or `.` of a file, a relative
-  path counts as after a folder change, if the replay (DG15) rises by at most
-  1 percentage point; else it is listed as an accepted limit.
+  `eval 'x' > new.txt` passes. A relative path in a command after it is still
+  blocked.
 - EX12. `install.sh` without `CLAUDE_SETTINGS` writes to the settings of the
-  profile in use: `$CLAUDE_CONFIG_DIR/settings.json` when that is set, else
-  `~/.claude/settings.json`. It prints which file. `setup-machine.sh`, which
-  names its file, does not change.
+  profile in use: `$CLAUDE_CONFIG_DIR/settings.json` when that is set and not
+  empty, else `~/.claude/settings.json`. It prints which file.
+  `setup-machine.sh`, which names its file, does not change. The tests never
+  reach a real profile.
 
 Accepted limits: a file another program writes at the same path while a `make`
-runs is recorded as made by it; a change inside a folder that keeps size and
+runs is recorded as made by it, and so is a file of the owner that a script
+inside the command moves there; a change inside a folder that keeps size and
 time is not seen; dropped build folders use space for 7 days; a file made with
-the Write tool gets no record, scratch folders are for those.
+the Write tool gets no record, scratch folders are for those; after a killed
+`make` the half-made files need an approval; `source` or `.` of a file that
+changes the folder is not seen, because blocking it would stop
+`source .venv/bin/activate && pytest > out.txt`.
 
 ## Progress log
 
