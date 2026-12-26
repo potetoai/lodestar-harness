@@ -709,7 +709,8 @@ The lint.
   in another way (`read`, `mapfile`, `for`, `getopts`, `printf -v`, `unset`,
   `+=`, an array) is not sure. When something follows the name in the target, one
   assignment must stand outside `if`, `case`, loops and `&&` or `||`; a function
-  body counts as outside. A value with a blank in it counts only for a target in
+  body counts as outside, a subshell or `$( )` does not, and `bash -c '...'` is
+  a script of its own, where no name of the file is sure. A value with a blank in it counts only for a target in
   quotes. In a Makefile `$(NAME)` is a finding only when the file
   gives the name no literal value that is not empty.
 - LR3. Python and node: a target is a finding only when it comes from outside
@@ -865,6 +866,7 @@ they lie in a project and git does not ignore them.
 | 2026-12-26 | Phase 3: all findings of review 1 fixed; `readers` that ran under `nohup` had the same signal fault and are fixed too | |
 | 2026-12-26 | Phase 3, LR9, run by the owner over 2306 tracked scripts: 36 findings, all in shell, 33 of them false (names that the file itself gives a full path); python, node, PowerShell, Makefile: none. 8 files not checked (4 copies each of `merge-pr.sh` and `guard-install.sh`, quotes the reader cannot split). LR2 narrowed to names that are not sure | |
 | 2026-12-26 | Phase 3: narrowed critic run on LR2: 1 BLOCKER, 6 MAJOR, 4 MINOR (failure hidden by `local`, `..` in a value, values of several words, `X=1 command`, assignments that may not run, system folders); all in the text and tested. Stricter than proposed: `D="build dist"; rm -rf $D` stays a finding | |
+| 2026-12-26 | Phase 3: review 2 (of b53d224): 2 MAJOR, 4 MINOR, all fixed with tests (names after `case`, a line break after `&&`, `bash -c`, subshells, circles, an open comment) | |
 
 ## Decision log
 

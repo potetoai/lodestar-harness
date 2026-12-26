@@ -27,14 +27,15 @@ use warnings;
   # {in} holds one entry per open if, loop, case, { and (: 1 when what is inside may not run
   sub maybe { my $o = shift; ($o->{last} // '') =~ /^(?:&&|\|\|)$/ ? 1 : 0 }
   sub start { my $o = shift; my $new = !$o->{cmd}; $o->SUPER::start; $o->{cmd}{maybe} = $o->maybe || grep({ $_ } @{$o->{in} // []}) ? 1 : 0 if $new }
-  sub inner { my ($o, $close) = @_; my $last = $o->{last}; push @{$o->{in}}, $o->maybe; $o->{last} = ''; $o->SUPER::inner($close); pop @{$o->{in}}; $o->{last} = $last }
+  sub inner { my ($o, $close) = @_; my $last = $o->{last}; push @{$o->{in}}, 1; $o->{last} = ''; $o->SUPER::inner($close); pop @{$o->{in}}; $o->{last} = $last }
+  sub case { my $o = shift; push @{$o->{in}}, 1; $o->SUPER::case; pop @{$o->{in}} } # it reads its own esac
   sub word {
     my $o = shift; my $first = $o->{cmd} && !@{$o->{cmd}{words}}; my $w = $o->SUPER::word(@_); $w->{src} = substr $o->{s}, $w->{from}, $o->{p} - $w->{from};
-    if ($first && $w->{src} =~ /^(?:(if|while|until|for|select|case)|(\{)|fi|done|esac|\})$/) { if (defined $1) { push @{$o->{in}}, 1 } elsif (defined $2) { push @{$o->{in}}, $o->maybe; $o->{last} = '' } else { pop @{$o->{in}} } }
+    if ($first && $w->{src} =~ /^(?:(if|while|until|for|select)|(\{)|fi|done|\})$/) { if (defined $1) { push @{$o->{in}}, 1 } elsif (defined $2) { push @{$o->{in}}, $o->maybe; $o->{last} = '' } else { pop @{$o->{in}} } }
     return $w;
   }
   sub finish {
-    my ($o, $op) = @_; my $n = @{$o->{out}}; $o->SUPER::finish($op); $o->{last} = $op; return if @{$o->{out}} == $n;
+    my ($o, $op) = @_; my $n = @{$o->{out}}; $o->SUPER::finish($op); $o->{last} = $op unless $op eq "\n" && @{$o->{out}} == $n; return if @{$o->{out}} == $n;
     my $c = $o->{out}[-1]; $c->{line} = $o->line_at($c->{from}); $c->{end} = $c->{line} + lines($c->{raw});
     $_->{line} = $o->line_at($_->{from}) for @{$c->{words}};
   }
@@ -97,23 +98,23 @@ sub assigned {
       else { $lead = 0 }
     }
   }
-  my $worth; $worth = sub {
-    my $n = shift; return $worth{$n} if defined $worth{$n}; return $known->{$n} // 0 unless $value{$n};
-    $worth{$n} = 0; my $all = 2; my $made = grep { $_->[1] && ($_->[0] // '') =~ $MKTEMP } @{$value{$n}}; # 0 while it is looked at: a circle is not sure
+  my $worth = sub {
+    my $n = shift; my $all = 2; my $made = grep { $_->[1] && ($_->[0] // '') =~ $MKTEMP } @{$value{$n}};
     for (@{$value{$n}}) {
       my ($v, $checked) = @$_; my $one = 0;
       if (!defined $v) { }
       elsif ($v =~ $MKTEMP) { $one = 2 if $checked }
       elsif ($v =~ /^\$\(\s*cd\s+(?:--\s+)?\$(?:$n|\{$n\})\s*&&\s*pwd(?:\s+-[LP])?\s*\)$/) { $one = 2 if $made }
       elsif ((my $e = without_names($v)) !~ /[\$`]/) {
-        if ($v =~ /^\$(?:(\w+)|\{(\w+)\})(.*)$/s && !climbs($3)) { $one = $worth->($1 // $2) }
+        if ($v =~ /^\$(?:(\w+)|\{(\w+)\})(.*)$/s && !climbs($3)) { $one = $worth{$1 // $2} // $known->{$1 // $2} // 0 }
         if ($one < 1.5) { $one = $e ne '' && risky($e) eq '' && !($v =~ /^[\$`]/ && $e =~ $SYSTEM) ? 2 : 0 } $one = 1.5 if $one && $v =~ /\s/;
       }
       $all = $one if $one < $all;
     }
-    $all = $all == 2 ? 1 : 0 if !$always{$n}; return $worth{$n} = $all || ($temp{$n} ? 1 : 0);
+    $all = $all == 2 ? 1 : 0 if !$always{$n}; return $all || ($temp{$n} ? 1 : 0);
   };
-  $worth->($_) for keys %value; return \%worth;
+  for (1 .. 20) { my $more; for my $n (sort keys %value) { my $x = $worth->($n); $more = 1 if $x != ($worth{$n} // 0); $worth{$n} = $x } last unless $more } # until no name gets better
+  return \%worth;
 }
 # target <word> <temp names> <find with a filter>: why it is a finding, and the fix
 sub target {
@@ -157,7 +158,7 @@ sub shell_command {
   }
   if ($n eq 'trap') { shift @a if @a && $a[0]{v} eq '--'; return $inner->($a[0]) }
   if ($n eq 'eval') { return @a == 1 ? $inner->($a[0]) : map({ $_->{from} = $from; $_ } eval { shell_text(join(' ', map { $_->{src} // $_->{v} } @a), $from, $temp) }) }
-  if ($n =~ /^(?:bash|sh|zsh|dash|ksh)$/) { my ($is_c, undef, @s) = shell_args(@a); return $is_c ? $inner->($s[0]) : () }
+  if ($n =~ /^(?:bash|sh|zsh|dash|ksh)$/) { my ($is_c, undef, @s) = shell_args(@a); return () unless $is_c && $s[0]; $temp = {} if ($s[0]{src} // '') =~ /^'/; return $inner->($s[0]) }
   if ($n eq 'find') { my ($roots, $filter, $deletes, @more) = find_parts($c, $temp, @a); return @more if !$deletes; return (@more, map { my $w = $_; my @f = target($w, $temp, $filter); @f ? $found->($w, @f) : () } @$roots) }
   if ($n eq 'xargs') {
     my @r = after_flags('InLPsdEa', @a); return unless @r; my @own = shell_command({ %$c, line => $from }, $temp, @r); # its own literal targets
@@ -208,7 +209,7 @@ sub js_template {
       $$t =~ /\G(?:[^\\`\$]++|\\.|\$(?!\{))++/gcs;
       if ($$t =~ /\G`/gc) { pop @in } elsif ($$t =~ /\G\$\{/gc) { push @in, '{' } else { return 0 }
     } else {
-      $$t =~ m~\G[^"'`{}/]++~gc;
+      $$t =~ m~\G[^"'`{}/]++~gc; return 0 if $$t =~ m{\G(?=/\*)}gc && index($$t, '*/', pos($$t) + 2) < 0;
       if ($$t =~ /\G([{`])/gc) { push @in, $1 } elsif ($$t =~ /\G\}/gc) { pop @in }
       elsif ($$t =~ m{\G(?://[^\n]*|/\*.*?\*/)}gcs || $$t =~ /\G$JS_STRING/gc) { }
       elsif ($$t =~ m{\G(?=/)}gc && regex_may_start(before($$t)) && $$t =~ /\G$JS_REGEX/gc) { }

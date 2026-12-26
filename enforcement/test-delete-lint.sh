@@ -175,6 +175,15 @@ yes P=$(echo app)@Nrm -rf "$P"
 yes tmp=$(mktemp -d) || exit@Ntmp=$(cd "$tmp"; pwd)@Nrm -rf "$tmp"
 yes tmp=$(mktemp -d) || exit@Ntmp=$(cd "$tmp/.." && pwd)@Nrm -rf "$tmp"
 yes HOME=$tmp/home@Nrm -rf "$HOME"
+no case $1 in -h) usage ;; esac@NOUT=$H/out@Nrm -rf "$OUT"/*
+no while [ $# -gt 0 ]; do case $1 in -h) usage ;; *) shift ;; esac; done@NOUT=$H/out@Nrm -rf "$OUT"/*
+no case $1 in -h) usage; esac@NOUT=$H/out@Nrm -rf "$OUT"/*
+yes [ -n "$1" ] &&@N  OUT=$1/out@Nrm -rf "$OUT"/*
+yes [ -n "$1" ] && # a comment@N@N  OUT=$1/out@Nrm -rf "$OUT"/*
+yes P=$H/app@Nbash -c 'rm -rf "$P"/*'
+yes (OUT=$H/out; ls)@Nrm -rf "$OUT"/*
+yes x=$(OUT=$H/out; ls)@Nrm -rf "$OUT"/*
+no A=$B@NB=$A/sub@Nrm -rf "$A"
 E
 
 # --- the hook on \rm (m2) ---------------------------------------------------------------
