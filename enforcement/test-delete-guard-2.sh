@@ -268,6 +268,18 @@ ok for f in delete-guard.sh scratch.sh; do bash -n "$f"; done
 ok find . -name delete-guard.sh -exec bash -n {} \;
 ok source "$VENV/bin/activate" && grep -n x @G
 no D=/x; bash "$D/delete-guard.sh" hook
+no "$PROGRAMFILES/Git/bin/bash.exe" @G hook < x.json
+no "$D/bin/perl" @H/x/delete-guard.pl hook
+no "$D/bin/env" A=1 bash @G hook
+no "$D/env" "$D/sh" @G hook
+no "$D/bin/bash" -c "bash @G hook"
+no "$D/python" -c 'import subprocess; subprocess.run(["bash", "@G", "hook"])'
+no "$D/ba"* @G hook
+no "$D/$E" @G hook
+ok "$D/bin/bash" -n @G
+ok "$D/bin/python" tool.py @G
+ok X=1; python3 -c "import sqlite3; c.execute('$X')"; grep -n x @G
+no X=1; python3 -c "import os; os.execvp('$X', [])"; grep -n x @G
 no python -c 'import subprocess; subprocess.run(["bash", "@G", "hook"])'
 no ls | xargs bash @G hook
 no find . -name x -exec bash @G hook {} +
@@ -331,6 +343,7 @@ part_fixes() {
   big 150 "echo it's rm -rf new"; t 'EX9 a big one it cannot split, with one, is blocked' blocked
   perl -e 'print "{\"cwd\":\"$ARGV[0]\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"", "echo \$x \$y \$z\\n" x 40000, "ls\"}}"' "$(cygpath -m "$P" 2>/dev/null || echo "$P")" > "$H/in.json"
   start=$(ms); raw_in; took=$(( $(ms) - start )); t "EX9 600 KB full of variables passes in time (${took} ms)" eval 'passed && [ "$took" -lt 9000 ]'
+  big 1500 'ls'; t "EX9 1.5 MB is blocked at once, with the reason (${took} ms)" eval 'blocked && said "too large"'
   mkdir -p "$H/badjq"; printf '#!%s\nexit 1\n' "$self" > "$H/badjq/jq"; chmod +x "$H/badjq/jq"
   WITH=$H/badjq:$PATH; big 150 ls; t 'EX9 jq fails: a big one is blocked' blocked; WITH=
   new_repo "$H/other" >/dev/null 2>&1; CWD=$H/other; big 150 'rm -rf new'; t 'EX9 where the guard is off a big one passes' passed; CWD=

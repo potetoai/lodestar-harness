@@ -595,6 +595,9 @@ ok echo x > @S/f.txt
 ok ls > /dev/null 2>&1
 ok ls 2>/dev/null
 ok ls; ls &> /dev/null
+ok ls &> fresh.txt
+ok ls &>> keep.log
+ok ls & echo x > fresh.txt
 ok ls; echo x > fresh.txt
 ok echo x > empty.log
 ok echo x > saved.txt
@@ -622,6 +625,7 @@ ok [ 2 -gt 1 ] && echo "a > b"
 ok [[ a > b ]] && ls
 ok echo $((3 > 2))
 E
+  bash_call 'ls &> keep.log'; t 'DG5 &> is read, not timed out: it names the file' eval 'blocked && said "replace keep\.log"'
   mkdir -p "$H/outside"; link_dir "$H/outside" "$P/junction"
   if [ -n "$win" ]; then bash_call 'mv junction junction2'; t 'DG5 mv of a junction is blocked on Windows' blocked; fi
 }
