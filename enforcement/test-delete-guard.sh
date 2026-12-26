@@ -7,7 +7,7 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 S="$here/agents/claude/global/scratch.sh"
 G="$here/agents/claude/global/delete-guard.sh"
-parts='rm git over always move ask words2 approve scope records passes pwsh install replay allow make drop who fixes'
+parts='rm git over always move ask words2 approve scope records passes pwsh install replay allow make drop who fixes lint linthook lintinstall'
 last_part=fail # measures time, so it runs alone
 case "$(uname -s)" in MSYS*|MINGW*|CYGWIN*) win=1 ;; *) win= ;; esac
 for required in jq git perl; do
@@ -1013,6 +1013,9 @@ part_replay() {
 # --- phase 2b (EX1 to EX12) ----------------------------------------------------
 # shellcheck source=enforcement/test-delete-guard-2.sh
 . "$here/test-delete-guard-2.sh"
+# --- phase 3, the lint (LR1 to LR8) --------------------------------------------
+# shellcheck source=enforcement/test-delete-guard-3.sh
+. "$here/test-delete-guard-3.sh"
 
 # --- run ---------------------------------------------------------------------
 one() { ( trap - EXIT; "part_$1"; echo "END $1" ) > "$tmp/$1.out" 2> "$tmp/$1.err"; }
