@@ -868,6 +868,7 @@ they lie in a project and git does not ignore them.
 | 2026-12-26 | Phase 3: narrowed critic run on LR2: 1 BLOCKER, 6 MAJOR, 4 MINOR (failure hidden by `local`, `..` in a value, values of several words, `X=1 command`, assignments that may not run, system folders); all in the text and tested. Stricter than proposed: `D="build dist"; rm -rf $D` stays a finding | |
 | 2026-12-26 | Phase 3: review 2 (of b53d224): 2 MAJOR, 4 MINOR, all fixed with tests (names after `case`, a line break after `&&`, `bash -c`, subshells, circles, an open comment) | |
 | 2026-12-26 | Phase 3: review 3 (of a310315) approved, 1 MINOR (a false finding after `&& (cmd)`, also after `&& ((n++))`) fixed with tests; the test for the open comment came only now | |
+| 2026-12-26 | Phase 3, LR9, second run by the owner (762fdbb, the same 2306 scripts): 13 findings, all in shell, 10 of them false: 6 in `test-delete-guard-2.sh` (names come from the file that sources it), 4 in `test.sh` (the same name is a loop variable elsewhere). In the projects: 1 finding, not false. The same 8 files not checked. Still more than a third false; a second narrowing or accepting it is the owner's choice | |
 
 ## Decision log
 
