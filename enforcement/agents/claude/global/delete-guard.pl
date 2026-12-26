@@ -777,7 +777,7 @@ sub guard_run {
   my ($s, @a) = @w[$at .. $#w];
   return 1 if $check;
   my $tail = tail_of($s); # "$X/bin/activate" is another file, whatever $X is
-  if ($s->{dyn} && !(defined $tail && "/$tail" !~ $GUARD_FILE) || $at && $s->{m} =~ /\{\}/) { bad('delete-guard', "$s->{v}: the call names the guard's own script, and what it runs here is not literal", 'Write the script path out.'); return 1 }
+  if (($s->{dyn} || $s->{v} =~ m{\x02}) && !(defined $tail && "/$tail" !~ $GUARD_FILE) || $at && $s->{m} =~ /\{\}/) { bad('delete-guard', "$s->{v}: the call names the guard's own script, and what it runs here is not literal", 'Write the script path out.'); return 1 }
   return 0 unless $s->{v} =~ $GUARD_FILE;
   my $how = 'Run it as: bash <full path>/delete-guard.sh make, drop, allow, exceptions, forget, ask or move.';
   if (lc $1 eq 'pl' || $n eq 'source' || $n eq '.' || $n eq 'perl') { bad('delete-guard', "the guard's own files run only through delete-guard.sh", $how); return 1 }
