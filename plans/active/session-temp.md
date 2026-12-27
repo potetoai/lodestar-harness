@@ -50,8 +50,16 @@ the temp folder and forgotten there, it is deleted after about 10 days. The
 `mktemp` of macOS, called without a path, does not read `TMPDIR`: such files
 still land in the system temp folder there (seen in CI on 2026-12-27).
 
-A project on another drive with a name over about 30 characters gets no session
-temp folder (ST1's length limit): its temp files go to the system temp folder.
+A home folder with a path over about 55 characters gets no session temp folder
+(ST1's length limit): its temp files go to the system temp folder. On Windows
+the folder's path is 6 characters longer than that of the system temp folder.
+
+A session that was open when the root became `~/.lodestar/t` gets a new, empty
+folder there when it is resumed; the sweep takes the old one after 3 days.
+
+The lock of that root is shared by all projects, and a purge holds it while it
+checks each folder that is due (about 0.2 s each). With very many due folders a
+session start may run into its 15 seconds; it then has the system temp folder.
 
 Out of scope: commands the owner types in their own terminal, CI, Codex, and
 the files in the system temp folder today.
@@ -60,14 +68,15 @@ the files in the system temp folder today.
 
 - ST1. After `session` ran in a git repository, a Bash command that has the
   text of `$CLAUDE_ENV_FILE` in front gets `TMPDIR`, `TMP` and `TEMP` naming
-  one existing folder under `active` of that project's scratch root on the home
-  drive (`~/.lodestar/scratch/<project>`, also when the project is on another
-  drive; `new` keeps the project's drive), usable by
+  one existing folder under `active` of the scratch root `~/.lodestar/t`, which
+  all projects share (also when the project is on another drive; `new` keeps
+  the root and the drive of the project), usable by
   Bash, Node and Python, in the `/c/...` form on Windows (a `PATH` entry made
   from it must work). Paths with spaces or quotes work. Its full path has at
   most 80 characters: `mktemp -d` adds 15, and a Unix socket path may have
-  about 104. The id is short (10 characters), so on the owner's machine a
-  project name of 30 fits. For a longer path nothing is written, and the
+  about 104. It adds at most 25 characters to the home folder, whatever the
+  project's name: Windows programs fail at 260 characters, and tests nest deep
+  folders in it. For a path over 80 nothing is written, and the
   session log (`~/.lodestar/scratch-session.log`) says so.
 - ST2. The folder has a ledger record with the hook input's session id, the
   project and `"auto": true`. The delete guard's `check` treats it as this
@@ -158,6 +167,7 @@ the files in the system temp folder today.
 |---|---|
 | 2026-12-27 | One hook for all projects instead of a test-config change in each: the owner prefers general causes, and it covers every tool that reads the temp variables. |
 | 2026-12-27 | The session temp folder is on the home drive, not the project's (ST1). Goal check: on a slow project drive one database commit took about 90 ms instead of 3, and 5 test files 41 s instead of 9. |
+| 2026-12-27 | One short root for the session folders of all projects, `~/.lodestar/t`, and an id of 5 characters (ST1). Goal check: with 59 characters instead of the 30 of the system temp folder, 42 tests of one project broke at the Windows limit of 260; with 30 they passed. `active` keeps its name: the delete guard and the report know it. |
 
 ## Progress log
 
@@ -167,3 +177,4 @@ the files in the system temp folder today.
 | 2026-12-27 | PR #290: review found 5 points (a lock left behind, `done` reading a variable of the caller, BSD sed, restore after a kill, a small race); all fixed, tests first. |
 | 2026-12-27 | Goal check, a new session with a plain test run in three projects: each got its own temp folder and nothing traced to the tests landed in the system temp folder. It also showed the slow drive; fixed. |
 | 2026-12-27 | A start took 8 to 11 s with 11 listed roots: it checked each one. It now checks only its own (ST10). |
+| 2026-12-27 | Goal check, second round: one project passed; another showed the path limit (decision log). Fixed, tests first. |

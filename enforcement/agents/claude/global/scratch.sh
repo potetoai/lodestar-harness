@@ -453,6 +453,9 @@ cmd_new() { # <name> [auto]: auto is the temp folder of the session
   raw=$HOME/.lodestar/scratch/$(project_name "$project")
   # The temp folder of a session stays on the home drive, where the system has
   # its own: on a slow project drive, tests that use a database took 4 times as long.
+  # All projects share one short root: Windows programs fail at 260 characters,
+  # and tests nest deep folders in it.
+  [ -z "$auto" ] || raw=$HOME/.lodestar/t
   if [ -n "${LODESTAR_SCRATCH_ROOT+set}" ]; then raw=$LODESTAR_SCRATCH_ROOT
   elif [ -n "$win" ]; then
     raw=$(cygpath -m -- "$raw")
@@ -479,7 +482,9 @@ cmd_new() { # <name> [auto]: auto is the temp folder of the session
   take "$ROOT/lock.d/owner"
   ledger_ok || die "cannot use the ledger $ROOT/ledger.jsonl; no folder was made"
   if [ -n "$auto" ] && again "$project" "$session"; then drop; printf '%s\n' "$DIR"; return; fi
-  if [ -n "$auto" ]; then ID=$(printf 't-%04x%04x' "$RANDOM" "$RANDOM") # short: see cmd_session
+  if [ -n "$auto" ]; then
+    local n abc=abcdefghijklmnopqrstuvwxyz0123456789
+    ID=; for n in 1 2 3 4 5; do ID+=${abc:RANDOM % 36:1}; done
   else ID=$(printf '%s-%(%y%m%d)T-%04x%04x' "${name:-scratch}" "$now" "$RANDOM" "$RANDOM"); fi
   DIR=$ROOT/active/$ID
   if [ -n "$auto" ]; then
