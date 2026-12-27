@@ -250,7 +250,8 @@ part_work() {
   t 'LR12 a scratch folder active for 8 days is in "scratch folders left over"' in_list scratch "$old"
   t 'LR12 a new scratch folder is not' eval 'has "$old" && hasnt "$young"'
   t 'LR13 a folder is listed with its day' eval 'has "$old" && grep -F "$old" <<<"$rep" | grep -qE "20[0-9]{2}-[0-9]{2}-[0-9]{2}"'
-  t 'LR13 and without a size' eval 'has "$old" && ! grep -F "$old" <<<"$rep" | grep -qiE "[0-9] ?(bytes?|b|kb|mb|kib|mib|k|m)([^a-z0-9]|$)"'
+  # Without its path: a random id such as ...-1234567b would read as a size.
+  t 'LR13 and without a size' eval 'has "$old" && ! grep -F "$old" <<<"$rep" | sed "s|[^ ]*$old||" | grep -qiE "[0-9] ?(bytes?|b|kb|mb|kib|mib|k|m)([^a-z0-9]|$)"'
 }
 
 # --- LR13 --------------------------------------------------------------------
