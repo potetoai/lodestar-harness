@@ -165,6 +165,10 @@ part_again() {
   sec; if [ -n "$win" ]; then echo 'C:/' >> "$LODESTAR_INBOX/scratch-roots.txt"; else echo / >> "$LODESTAR_INBOX/scratch-roots.txt"; fi
   : > "$E"; run start s-list
   t 'ST10 a start does not check the other listed roots' in_root
+  one=$R; R="$H/fresh"; : > "$E"; LODESTAR_SCRATCH_ROOT=$R run start s-list
+  t 'ST10 also when its own root is not listed yet' in_root
+  t 'ST10 and that root is listed then' eval '[ "$(grep -c "/fresh\$" "$LODESTAR_INBOX/scratch-roots.txt")" -eq 1 ]'
+  R=$one
   printf '%s\n' "$(head -n 1 "$LODESTAR_INBOX/scratch-roots.txt")" > "$LODESTAR_INBOX/scratch-roots.txt"
   sec; for n in 1 2 3 4; do
     in="{\"session_id\":\"p$n\"}"; (cd "$P" && CLAUDE_ENV_FILE="$H/env$n" bash "$S" session <<<"$in") >/dev/null 2>&1 &
