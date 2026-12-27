@@ -50,6 +50,9 @@ the temp folder and forgotten there, it is deleted after about 10 days. The
 `mktemp` of macOS, called without a path, does not read `TMPDIR`: such files
 still land in the system temp folder there (seen in CI on 2026-12-27).
 
+A project on another drive with a name over about 30 characters gets no session
+temp folder (ST1's length limit): its temp files go to the system temp folder.
+
 Out of scope: commands the owner types in their own terminal, CI, Codex, and
 the files in the system temp folder today.
 
@@ -114,6 +117,8 @@ the files in the system temp folder today.
   limit of 15 seconds, drops an entry for it at an older
   path, and changes nothing on a second run. A normal start takes at most 5
   seconds on the owner's machine (`new` took 3.8 s), measured before merge.
+  Its time does not grow with the number of listed roots: once its own root is
+  listed, a start does not check the others (SC8 holds for `new`).
 
 ## Criteria review
 
@@ -161,3 +166,4 @@ the files in the system temp folder today.
 | 2026-12-27 | Three critic runs, tests, build. |
 | 2026-12-27 | PR #290: review found 5 points (a lock left behind, `done` reading a variable of the caller, BSD sed, restore after a kill, a small race); all fixed, tests first. |
 | 2026-12-27 | Goal check, a new session with a plain test run in three projects: each got its own temp folder and nothing traced to the tests landed in the system temp folder. It also showed the slow drive; fixed. |
+| 2026-12-27 | A start took 8 to 11 s with 11 listed roots: it checked each one. It now checks only its own (ST10). |

@@ -460,7 +460,9 @@ cmd_new() { # <name> [auto]: auto is the temp folder of the session
   fi
   use_root "$raw" || die "the drive of the scratch root is not connected: $raw"
   raw=$ROOT
-  read_roots quiet; ROOT=$raw
+  # Checking every listed root takes about 0.5 s each on Windows, and the start
+  # of a session has 15 s: there, its own root by name in the list is enough.
+  if [ -z "$auto" ] || ! grep -qxF -- "$ROOT" "$roots_file" 2>/dev/null; then read_roots quiet; ROOT=$raw; else KNOWN=("$ROOT"); fi
   if ! known; then
     take "$inbox/scratch-roots.lock/owner"
     read_roots quiet; ROOT=$raw
