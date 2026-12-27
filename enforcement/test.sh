@@ -1366,6 +1366,22 @@ recm "duyệt merge PR 5, xem issue #12, nhưng không merge PR 6 vội" def456 
 rm "$p/.ai/approvals.log"
 recm 'duyệt merge pr 141\nduyệt merge pr 142' def456 >/dev/null; t "two 'duyệt merge PR' lines in one message record both PRs" bash -c 'grep -q " merge-pr 141 def456$" "$1" && grep -q " merge-pr 142 def456$" "$1" && [ $(wc -l < "$1") -eq 2 ]' _ "$p/.ai/approvals.log"
 rm "$p/.ai/approvals.log"
+# Each gh waits for the other one: read one after the other, neither answers.
+mkdir -p "$tmp/ghpair" "$tmp/pair"; cat > "$tmp/ghpair/gh" <<'EOS'
+#!/usr/bin/env bash
+[ "$3" = 8 ] && exec sleep 40
+touch "$PAIR/$3"
+for _ in $(seq 80); do [ "$(ls "$PAIR" | wc -l)" -ge 2 ] && { echo "head$3"; exit; }; sleep 0.1; done
+EOS
+chmod +x "$tmp/ghpair/gh"
+PAIR=$tmp/pair PATH="$tmp/ghpair:$PATH" rec 'duyệt merge PR 510\nduyệt merge PR 509' >/dev/null
+t "two merge approvals are read at once, each with its own head" bash -c '[ "$(sed "s/.* merge-pr/merge-pr/" "$1" | tr "\n" ,)" = "merge-pr 510 head510,merge-pr 509 head509," ]' _ "$p/.ai/approvals.log"
+rm -f "$p/.ai/approvals.log"
+if command -v timeout >/dev/null; then
+  t0=$SECONDS; out=$(PAIR=$tmp/pair PATH="$tmp/ghpair:$PATH" rec 'duyệt merge PR 8\nduyệt merge PR 9')
+  t "a gh that hangs ends before the hook's 30 s, is named, and the other approval is recorded" bash -c '[ "$3" -lt 28 ] && grep -q "could not read PR #8" <<<"$1" && grep -q " merge-pr 9 head9$" "$2" && ! grep -q " merge-pr 8 " "$2"' _ "$out" "$p/.ai/approvals.log" $((SECONDS - t0))
+  rm -f "$p/.ai/approvals.log"
+fi
 recm 'duyệt merge PR 5\nmerge PR 6 nữa' def456 >/dev/null; t "a line without the approval word approves no merge" bash -c 'grep -q " merge-pr 5 def456$" "$1" && [ $(wc -l < "$1") -eq 1 ]' _ "$p/.ai/approvals.log"
 rm "$p/.ai/approvals.log"
 recm 'duyệt merge PR 5\n> duyệt merge PR 9\n- approve merge #8' def456 >/dev/null; t "a quoted or bulleted later line approves no merge" bash -c 'grep -q " merge-pr 5 def456$" "$1" && [ $(wc -l < "$1") -eq 1 ]' _ "$p/.ai/approvals.log"

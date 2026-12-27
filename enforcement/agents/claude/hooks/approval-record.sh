@@ -74,11 +74,18 @@ done <<<"$own" | awk '!seen[$0]++')
 if [ -n "$nums" ]; then
   now=$(date '+%Y-%m-%d %H:%M')
   mkdir -p .ai
+  # All PRs at once and at most 15 s each: Claude Code stops this hook after
+  # 30 s. Seen in a consuming project: one slow gh after the other, so the
+  # second of two approvals was lost without a word. macOS has no timeout.
+  limit=; command -v timeout >/dev/null 2>&1 && limit='timeout -k 1 15'
+  oids=$(for n in $nums; do
+    { oid=$($limit gh pr view "$n" --json headRefOid -q .headRefOid 2>/dev/null | tr -d '\r'); printf '%s %s\n' "$n" "$oid"; } &
+  done; wait)
   for n in $nums; do
-    oid=$(gh pr view "$n" --json headRefOid -q .headRefOid 2>/dev/null | tr -d '\r')
+    oid=$(sed -n "s/^$n //p" <<<"$oids")
     if [ -z "$oid" ]; then
       echo "Lodestar: gh could not read PR #$n, so the owner's merge approval was not recorded."
-      echo "Fix gh (gh auth status), then ask the owner to type the approval again."
+      echo "Check gh (gh auth status; it may only have been slow), then ask the owner to type the approval again."
       continue
     fi
     echo "$now merge-pr $n $oid" >> .ai/approvals.log
