@@ -7,7 +7,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 S="$here/agents/claude/global/scratch.sh"
-parts='env again drive refuse sweep back race ledger install'
+parts='env again drive short refuse sweep back race ledger install'
 case "$(uname -s)" in MSYS*|MINGW*|CYGWIN*) win=1 ;; *) win= ;; esac
 for required in jq git; do
   command -v "$required" >/dev/null 2>&1 || { echo "Cannot run required fixture tool: $required" >&2; exit 2; }
@@ -183,7 +183,7 @@ part_again() {
 
 # --- ST1: the drive ----------------------------------------------------------------
 part_drive() {
-  begin drive; R="$HOME/.lodestar/scratch/app"
+  begin drive; R="$HOME/.lodestar/t"
   if [ -z "$win" ]; then skip 'ST1 a project on another drive: the temp folder is on the home drive' 'Windows only'; return; fi
   free=; for l in Q R U V W X Y Z; do if [ -z "$free" ] && [ ! -e "$l:/" ]; then free=$l; fi; done
   if [ -z "$free" ] || ! MSYS2_ARG_CONV_EXCL='*' subst "$free:" "$(cygpath -w "$H")"; then broken 'fixture: no second drive'
@@ -201,6 +201,39 @@ part_drive() {
   t 'ST2 and check takes it as scratch of this session' eval 'sc check s-one "f:$DIR/f" | grep -q "^yes"'
   run sc new kept
   t 'SC1 a folder made with new stays on the drive of the project' eval '[ "$rc" = 0 ] && case $out in "$free":/.lodestar/scratch/app/active/kept-*) true ;; *) false ;; esac'
+}
+
+# --- ST1: the short place ----------------------------------------------------------
+# Without LODESTAR_SCRATCH_ROOT, as on a real machine: all projects share one
+# short root. Windows programs fail at a path of 260 characters.
+part_short() {
+  begin short; unset LODESTAR_SCRATCH_ROOT; R="$HOME/.lodestar/t"
+  P2="$H/$(printf 'long-name-%.0s' {1..6})"; mkdir "$P2"; git -C "$P2" init -q || broken 'fixture: git init'
+  made s-one; one=$ID first=$DIR
+  # /AppData/Local/Temp, where Windows has its own, is 19 characters.
+  home=$(cd "$HOME" && pwd -P); got=$(cd "$DIR" && pwd -P)
+  t "ST1 the folder adds at most 25 characters to the home folder ($(( ${#got} - ${#home} )))" test $(( ${#got} - ${#home} )) -le 25
+  : > "$E"; run start s-one "$P2"; two=$(basename "$(folder)")
+  t 'ST1 a project with a long name gets a folder in the same root, of the same length' eval 'in_root && [ "$two" != "$one" ] && [ "${#two}" = "${#one}" ]'
+  t 'ST2 each record names its own project' eval '[ "$(ledger | jq -r .project | sort -u | wc -l)" -eq 2 ]'
+  : > "$E"; run start s-one; t 'ST3 each project finds its own folder again' test "$(basename "$(folder)")" = "$one"
+  : > "$E"; run start s-two; t 'ST3 another session of the project gets its own' eval 'in_root && [ "$(basename "$(folder)")" != "$one" ]'
+  t 'ST1 the root is listed once' eval '[ "$(grep -c "/\.lodestar/t.\{0,1\}$" "$LODESTAR_INBOX/scratch-roots.txt")" -eq 1 ]'
+  echo x > "$first/f"
+  t 'ST2 check takes it as scratch of its session only' eval 'sc check s-one "f:$first/f" | grep -q "^yes" && sc check s-two "f:$first/f" | grep -q "^no"'
+  run sc 'done' "$one" --session s-two; t 'ST9 done refuses another session' eval '[ "$rc" != 0 ] && active "$one"'
+  run eval '(cd "$P2" && bash "$S" "done" "$one" --session s-one)'; t 'ST9 done refuses another project' eval '[ "$rc" != 0 ] && active "$one"'
+  run sc 'done' "$one" --session s-one; t 'ST9 done moves it to the trash of that root' trashed "$one"
+  run sc restore "$one"; t 'ST9 and restore brings it back' eval 'active "$one" && [ -f "$first/f" ]'
+  old "$one"; old "$two"; run sc tidy
+  t 'ST6 the sweep trashes the unused folders of all projects there' eval 'trashed "$one" && trashed "$two"'
+  edit "$one" ".trashed = $(ago 8)"; run sc purge
+  t 'ST6 and purge deletes what is due, and only that' eval '[ ! -e "$R/trash/$one" ] && trashed "$two"'
+  # A session folder made before this change, in the root of its project.
+  R="$HOME/.lodestar/scratch/app"; before=$(CLAUDE_CODE_SESSION_ID=s-old sc new before); before=$(basename "$before")
+  edit "$before" '.auto = true'; mkdir -p "$R/used"; : > "$R/used/$before"; old "$before"; run sc tidy
+  t 'ST6 the sweep still trashes the session folders in the older roots' trashed "$before"
+  run eval 'CLAUDE_CODE_SESSION_ID=s-one sc new kept'; t 'SC1 a folder made with new stays in the root of its project' eval '[ "$rc" = 0 ] && same "$out/.." "$R/active"'
 }
 
 # --- ST5, ST1 length ---------------------------------------------------------------
