@@ -180,14 +180,15 @@ part_refuse() {
   done
   mkdir "$H/plain"; run start s-plain "$H/plain"; t 'ST5 no git repository: nothing' quiet
   long=$H/$(printf 'x%.0s' {1..80}); LODESTAR_SCRATCH_ROOT=$long LODESTAR_SCRATCH_MAX= run start s-long; t 'ST1 a path over 80 characters: nothing written, and the log says so' eval 'quiet && [ -z "$(ls "$long/active")" ] && grep -q "80 characters" "$LODESTAR_INBOX/scratch-session.log"'
-  sec; cp "$R/ledger.jsonl" "$H/ledger.keep"
+  t 'ST5 and leaves no lock' eval '[ -d "$long" ] && [ ! -e "$long/lock.d" ]'
+  sec
   for point in ledger-before-rename; do
     LODESTAR_SCRATCH_CRASH=$point run start s-crash
     t "ST5 killed at $point: nothing written, exit 0" eval '[ "$rc" = 0 ] && [ "$(cat "$E")" = "export OTHER=kept" ]'
   done
   run start s-after; t 'ST5 and no lock blocks the next session' eval 'case $(folder) in */active/*) true ;; *) false ;; esac'
   echo 'export OTHER=kept' > "$E"; mv "$R/ledger.jsonl" "$H/l"; mkdir "$R/ledger.jsonl"; run start s-noledger
-  t 'ST5 a folder that cannot be recorded: nothing written, exit 0' eval '[ "$rc" = 0 ] && [ -z "$out" ] && [ "$(cat "$E")" = "export OTHER=kept" ]'
+  t 'ST5 a folder that cannot be recorded: nothing written, exit 0, no lock left' eval '[ "$rc" = 0 ] && [ -z "$out" ] && [ "$(cat "$E")" = "export OTHER=kept" ] && [ ! -e "$R/lock.d" ]'
 }
 
 # --- ST6, ST7, ST8 ---------------------------------------------------------------
@@ -206,6 +207,8 @@ part_sweep() {
   named=$(basename "$(CLAUDE_CODE_SESSION_ID=x sc new t)"); edit "$named" ".created = $(ago 30)"
   due=$(basename "$(CLAUDE_CODE_SESSION_ID=x sc new due)"); mv "$R/active/$due" "$R/trash/$due"; edit "$due" ".state = \"trashed\" | .trashed = $(ago 8)"
   mkdir -p "$H/target"; echo keep > "$H/target/keep"
+  SEARCHED=1 CLAUDE_CODE_SESSION_ID=repo run sc 'done' "$repo"
+  t 'SC4 done refuses unsaved work, whatever the environment holds' eval '[ "$rc" != 0 ] && active "$repo"'
   run sc tidy
   t 'ST6 an auto folder unused for 3 days goes to the trash' trashed "$idle"
   t 'ST6 with its content' grep -qx idle "$R/trash/$idle/f"
@@ -227,6 +230,11 @@ part_back() {
   old "$idle"; run sc tidy
   t 'ST6 and goes again after 3 more unused days' trashed "$idle"
 
+  LODESTAR_SCRATCH_CRASH=restore-after-move run sc restore "$idle"
+  [ -d "$R/active/$idle" ] && has "$idle" '.state == "trashed"' || broken 'fixture: no restore killed after its move'
+  mark "$(ago 4)" "$idle"; run sc restore "$idle"; run sc tidy
+  t 'ST6 a restore that finishes a killed one renews the mark too' active "$idle"
+  sec; old "$idle"; run sc tidy
   t 'ST6 the use mark goes with it' test ! -e "$R/used/$idle"
   made cut; cut=$ID; old "$cut"; LODESTAR_SCRATCH_CRASH=done-after-move run sc tidy
   [ -d "$R/trash/$cut" ] && has "$cut" '.state == "active"' || broken 'fixture: no sweep killed after its move'

@@ -154,3 +154,4 @@ the files in the system temp folder today.
 | Date | Step |
 |---|---|
 | 2026-12-27 | Three critic runs, tests, build. |
+| 2026-12-27 | PR #290: review found 5 points (a lock left behind, `done` reading a variable of the caller, BSD sed, restore after a kill, a small race); all fixed, tests first. |

@@ -498,14 +498,15 @@ cmd_new() { # <name> [auto]: auto is the temp folder of the session
 # /c/... on Windows: C:/... would split in a PATH. Git Bash itself converts it
 # for native programs.
 shell_path() { if [ -n "$win" ]; then cygpath -u -- "$1"; else printf '%s\n' "$1"; fi; }
-quoted() { printf "'"; printf '%s' "$1" | sed "s/'/'\\\\''/g"; printf "'"; }
+quoted() { local s; s=$(printf '%s\n' "$1" | sed "s/'/'\\\\''/g") && printf "'%s'" "$s"; }
 
 # cmd_session: prints the line for $CLAUDE_ENV_FILE. It is read before each
 # command, in bash or zsh, so it starts no program: when the folder is there
 # and writable, renew the use mark (>| also under set -C) and name the folder.
 cmd_session() {
   local dir mark
-  dir=$(cmd_new t auto) && [ -n "$dir" ] || exit 1
+  # The traps of the script do not run in $( ): it must drop its own locks.
+  dir=$(trap finish EXIT; trap 'exit 143' TERM HUP; cmd_new t auto) && [ -n "$dir" ] || exit 1
   mark=$(quoted "$(shell_path "${dir%/active/*}/used/${dir##*/}")") dir=$(quoted "$(shell_path "$dir")")
   printf 'if [ -d %s ] && [ -w %s ] && { true >| %s; } 2>/dev/null; then export TMPDIR=%s TMP=%s TEMP=%s; fi\n' "$dir" "$dir" "$mark" "$dir" "$dir" "$dir"
 }
@@ -533,9 +534,11 @@ cmd_done() { # <id> <session>
   drop
   bash "$self" purge >/dev/null || note "$1 is in the trash; the purge of older folders had a problem, see above"
 }
-# put_away <id>: the loaded record's folder goes to the trash; under the lock.
+# put_away <id> [sweep]: the loaded record's folder goes to the trash; under the
+# lock. "sweep": the caller searched it for repositories, and it goes only when
+# no command of its session came in between.
 put_away() {
-  local id=$1 from m text
+  local id=$1 sweep=${2:-} from m text
   child active "$id" || die "refused: $id is not a real folder directly in $ROOT/active (after a crash: see list, restore)"
   from=$DIR
   [ "$STATE" != purging ] || die "refused: $id is being purged"
@@ -544,10 +547,11 @@ put_away() {
     alive "$text"
     case $? in 1) rm -f "$m" ;; *) die "refused: a run of $id is alive, or cannot be confirmed gone: $WHO, $m. If that is no scratch.sh, remove that file by hand" ;; esac
   done
-  [ -n "${SEARCHED:-}" ] || ! holds_work "$from" || die "refused: $id holds $WHY"
+  [ -n "$sweep" ] || ! holds_work "$from" || die "refused: $id holds $WHY"
   ! there "$ROOT/trash/$id" || die "refused: $ROOT/trash/$id exists"
   if [ "$TRASHED" != none ]; then change "$id" '.trashed = null' || die "cannot write the ledger of $ROOT; nothing was moved"; fi
   crash done-after-clear
+  [ -z "$sweep" ] || stale || exit 0
   move "$from" "$ROOT/trash/$id" || die "could not move $from to the trash; it stays. Is a program still using it?"
   crash done-after-move
   now=$(date +%s) # the checks may have taken a while
@@ -560,7 +564,7 @@ put_away() {
 # so a refusal ends only this one. The search for repositories may take long,
 # so it runs without the lock; then the record and the mark are read again.
 retire() (
-  HELD=() TAKING='' MARKER='' SEARCHED=
+  HELD=() TAKING='' MARKER=''
   trap finish EXIT
   load "$1" && [ "$STATE:$AUTO" = active:auto ] || exit 0
   if there "$ROOT/active/$1"; then
@@ -576,7 +580,7 @@ retire() (
     change "$1" '.state = "trashed" | .trashed = $now' || die "cannot write the ledger of $ROOT"
     rm -f "$ROOT/used/$1"; exit 0
   fi
-  SEARCHED=1; put_away "$1"
+  put_away "$1" sweep
 )
 cmd_tidy() {
   local r all rc=0
@@ -597,12 +601,12 @@ cmd_restore() { # <id>
   local id=$1
   open_record "$id"
   [ "$STATE" != purging ] || die "refused: $id is partly deleted"
+  [ -z "$AUTO" ] || use "$id" || die "cannot renew the use mark of $id; nothing was changed"
   if [ "$STATE" = trashed ] && ! there "$ROOT/trash/$id" && child active "$id"; then
     : # an earlier restore stopped after the move: only the record is left to do
   else
     ! there "$ROOT/active/$id" || die "refused: $ROOT/active/$id exists"
     child trash "$id" || die "refused: $id is not a real folder directly in $ROOT/trash"
-    [ -z "$AUTO" ] || use "$id" || die "cannot renew the use mark of $id; it stays in the trash"
     move "$DIR" "$ROOT/active/$id" || die "could not move $DIR back; it stays in the trash"
     crash restore-after-move
   fi
