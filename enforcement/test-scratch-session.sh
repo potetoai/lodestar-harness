@@ -94,7 +94,13 @@ part_env() {
   t 'ST5 what another hook wrote stays' cmd '[ "$OTHER" = kept ]'
   t 'ST1 the path starts with a slash, so it can stand in a PATH' eval '[ "${DIR:0:1}" = / ]'
   t 'ST1 a program put in front of PATH under TMPDIR runs' cmd 'mkdir "$TMPDIR/bin" && printf "#!/bin/sh\necho stub\n" > "$TMPDIR/bin/gh" && chmod +x "$TMPDIR/bin/gh" && [ "$(PATH="$TMPDIR/bin:$PATH" gh)" = stub ]'
-  t 'ST1 mktemp makes its folder there' cmd 'd=$(mktemp -d) && [ "$(cd "$d/.." && pwd -P)" = "$(cd "$TMPDIR" && pwd -P)" ]'
+  t 'ST1 mktemp with a path under TMPDIR makes its folder there' cmd 'd=$(mktemp -d "$TMPDIR/x.XXXXXXXX") && [ "$(cd "$d/.." && pwd -P)" = "$(cd "$TMPDIR" && pwd -P)" ]'
+  # The mktemp of macOS, called without a path, may not read TMPDIR at all.
+  # Tried here without the hook, so a fault of the hook still fails.
+  mkdir "$H/plain-tmp"; d=$(TMPDIR="$H/plain-tmp" mktemp -d); reads=1
+  [ -n "$d" ] && ! same "$d/.." "$H/plain-tmp" && { reads=; rmdir "$d"; }
+  if [ -z "$reads" ] && [ "$(uname -s)" = Darwin ]; then skip 'ST1 mktemp makes its folder there' 'this mktemp does not read TMPDIR'
+  else t 'ST1 mktemp makes its folder there' cmd 'd=$(mktemp -d) && [ "$(cd "$d/.." && pwd -P)" = "$(cd "$TMPDIR" && pwd -P)" ]'; fi
   for tool in node python3 python; do
     case $tool in
       node) code='require("fs").writeFileSync(require("path").join(require("os").tmpdir(), "from-node"), "x")'; flag=-e ;;

@@ -46,7 +46,9 @@ session started in. A folder that `done` refuses for its content (a
 repository with unsaved work, a linked worktree) stays until someone looks;
 the sweep log names it, and `list` marks it as left over. As with `done`
 (SC4), a repository without any remote does not count as unsaved work: made in
-the temp folder and forgotten there, it is deleted after about 10 days.
+the temp folder and forgotten there, it is deleted after about 10 days. The
+`mktemp` of macOS, called without a path, does not read `TMPDIR`: such files
+still land in the system temp folder there (seen in CI on 2026-12-27).
 
 Out of scope: commands the owner types in their own terminal, CI, Codex, and
 the files in the system temp folder today.

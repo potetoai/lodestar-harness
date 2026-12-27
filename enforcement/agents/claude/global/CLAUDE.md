@@ -54,7 +54,9 @@ finding needs.
 
 What programs write to the temp folder (`$TMPDIR`, `mktemp`, test tools) lands
 in a scratch folder of this session by itself, and goes to a trash after 3
-days without a command. Nothing to keep belongs there. For files you make
+days without a command. Nothing to keep belongs there. On macOS give `mktemp`
+a path (`mktemp -d "$TMPDIR/x.XXXXXXXX"`): without one it may not read
+`$TMPDIR`. For files you make
 yourself, or want apart, use a scratch folder, not the project or the system
 temp folder:
 `bash {{LODESTAR_HOME}}/enforcement/agents/claude/global/scratch.sh new <name>`
