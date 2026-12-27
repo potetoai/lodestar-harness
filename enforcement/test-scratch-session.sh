@@ -7,7 +7,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 S="$here/agents/claude/global/scratch.sh"
-parts='env again refuse sweep back race ledger install'
+parts='env again drive refuse sweep back race ledger install'
 case "$(uname -s)" in MSYS*|MINGW*|CYGWIN*) win=1 ;; *) win= ;; esac
 for required in jq git; do
   command -v "$required" >/dev/null 2>&1 || { echo "Cannot run required fixture tool: $required" >&2; exit 2; }
@@ -168,6 +168,26 @@ part_again() {
   git -C "$P" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x && git -C "$P" worktree add -q "$H/tree" >/dev/null 2>&1 || broken 'fixture: worktree'
   : > "$E"; run start s-one "$H/tree"
   t 'ST3 another worktree is another project: a folder of its own' eval '[ -d "$(folder)" ] && [ "$(basename "$(folder)")" != "$first" ] && same "$(folder)/.." "$R/active"'
+}
+
+# --- ST1: the drive ----------------------------------------------------------------
+part_drive() {
+  begin drive; R="$HOME/.lodestar/scratch/app"
+  if [ -z "$win" ]; then skip 'ST1 a project on another drive: the temp folder is on the home drive' 'Windows only'; return; fi
+  free=; for l in Q R U V W X Y Z; do if [ -z "$free" ] && [ ! -e "$l:/" ]; then free=$l; fi; done
+  if [ -z "$free" ] || ! MSYS2_ARG_CONV_EXCL='*' subst "$free:" "$(cygpath -w "$H")"; then broken 'fixture: no second drive'; free=; fi
+  [ -z "$free" ] || trap 'MSYS2_ARG_CONV_EXCL="*" subst "$free:" /D' EXIT
+  P=$(cygpath -u "${free:-Q}:/app"); unset LODESTAR_SCRATCH_ROOT
+  # git names the real path behind such a drive letter; on a real drive it does not.
+  mkdir "$H/bin"; printf '#!/bin/sh\ncase "$*" in *--show-toplevel*) echo %s:/app ;; *) exec "%s" "$@" ;; esac\n' "${free:-Q}" "$(command -v git)" > "$H/bin/git"
+  chmod +x "$H/bin/git"; PATH="$H/bin:$PATH"
+  run start s-one; DIR=$(folder)
+  t 'ST1 a project on another drive: the temp folder is on the home drive' same "$DIR/.." "$R/active"
+  run start s-one
+  t 'ST3 and a second start uses it again' test "$(folder)" = "$DIR"
+  t 'ST2 and check takes it as scratch of this session' eval 'sc check s-one "f:$DIR/f" | grep -q "^yes"'
+  run sc new kept
+  t 'SC1 a folder made with new stays on the drive of the project' eval '[ "$rc" = 0 ] && case $out in "$free":/.lodestar/scratch/app/active/kept-*) true ;; *) false ;; esac'
 }
 
 # --- ST5, ST1 length ---------------------------------------------------------------
