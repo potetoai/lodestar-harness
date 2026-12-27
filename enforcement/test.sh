@@ -2805,6 +2805,7 @@ t "merge-pr: a billing stop points to running CI on this machine" grep -qF "Opti
 bash "$here/test-parity.sh" || failed=1
 bash "$here/test-scratch.sh" || failed=1
 bash "$here/test-scratch-2.sh" || failed=1
+bash "$here/test-scratch-session.sh" || failed=1
 bash "$here/test-delete-guard.sh" || failed=1
 bash "$here/test-scratch-report.sh" || failed=1
 bash "$here/test-delete-lint.sh" || failed=1

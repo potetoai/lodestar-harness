@@ -6,7 +6,9 @@
 #   scratch.sh done <id> [--session <id>]       move it to the trash
 #   scratch.sh restore <id>                     bring it back
 #   scratch.sh list | purge                     show all | delete what is due
-#   scratch.sh sweep                            SessionStart hook: purge in the background
+#   scratch.sh sweep                            SessionStart hook: tidy in the background
+#   scratch.sh session                          SessionStart hook: a temp folder for all commands of the session
+#   scratch.sh tidy                             trash the session folders unused for 3 days, then purge
 #   scratch.sh check <session> <kind>:<path>... for delete-guard.sh: is it this session's scratch; changes nothing
 # Only a ledger record makes a folder ours, never its name, place or age.
 # Every doubt means: keep the files and say so.
@@ -18,13 +20,27 @@ if [ "${1:-}" = sweep ]; then # never blocks or fails a session
   inbox=${LODESTAR_INBOX:-${HOME:-}/.lodestar}
   [ "${LODESTAR_SKIP_HOOKS:-}" != 1 ] && [ -s "$inbox/scratch-roots.txt" ] || exit 0
   # The background shell itself must not keep the output of the hook open.
-  { ( cd / && exec nohup bash "$self" purge ) </dev/null > "$inbox/scratch-sweep.log" 2>&1 & } 2>/dev/null
+  { ( cd / && exec nohup bash "$self" tidy ) </dev/null > "$inbox/scratch-sweep.log" 2>&1 & } 2>/dev/null
+  exit 0
+fi
+# Claude Code puts the text of $CLAUDE_ENV_FILE in front of every Bash command
+# of the session. Whatever goes wrong: exit 0, nothing written, and commands
+# keep the normal temp folder. This part also runs in an old Bash.
+if [ "${1:-}" = session ]; then
+  [ "${LODESTAR_SKIP_HOOKS:-}" != 1 ] && [ -n "${CLAUDE_ENV_FILE:-}" ] && [ -n "${HOME:-}" ] || exit 0
+  in=; [ -t 0 ] || IFS= read -r -d '' -t 2 in
+  sid=$(printf '%s' "$in" | jq -r '.session_id | select(type == "string" and . != "unknown" and (test("[[:cntrl:]]") | not))' 2>/dev/null | tr -d '\r')
+  [ -n "$sid" ] && cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && git rev-parse --show-toplevel >/dev/null 2>&1 || exit 0
+  inbox=${LODESTAR_INBOX:-$HOME/.lodestar}
+  mkdir -p "$inbox" 2>/dev/null
+  line=$(CLAUDE_CODE_SESSION_ID=$sid bash "$self" session-line 2>"$inbox/scratch-session.log") && [ -n "$line" ] &&
+    printf '\n%s\n' "$line" >> "$CLAUDE_ENV_FILE"
   exit 0
 fi
 
 die() { echo "scratch.sh: $*" >&2; exit 1; }
 note() { echo "scratch.sh: $*" >&2; }
-crash() { [ "${LODESTAR_SCRATCH_CRASH:-}" != "$1" ] || kill -9 $$; } # tests only
+crash() { [ "${LODESTAR_SCRATCH_CRASH:-}" != "$1" ] || kill -9 $$ "${BASHPID:-$$}"; } # tests only
 case "$(uname -s)" in MSYS*|MINGW*|CYGWIN*) win=1 ;; *) win= ;; esac
 [ -n "${HOME:-}" ] || die "HOME is not set"
 command -v jq >/dev/null || die "jq is not on the PATH"
@@ -33,6 +49,7 @@ inbox=${LODESTAR_INBOX:-$HOME/.lodestar}
 [ -z "$win" ] || inbox=$(cygpath -m -- "$inbox") || die "cannot read the path $inbox"
 roots_file=$inbox/scratch-roots.txt
 week=604800
+unused=259200 # 3 days: a session left open over a weekend keeps its folder
 now=$(date +%s)
 # Git Bash must not rewrite an argument that looks like a path.
 json() { MSYS2_ARG_CONV_EXCL='*' command jq "$@"; }
@@ -294,7 +311,7 @@ change() {
   swap "$f"
 }
 # table: one line per record: kind, id, state, created, trashed, session,
-# project. Kind is ok, or damaged or duplicate: never act on those.
+# project, auto. Kind is ok, or damaged or duplicate: never act on those.
 table() {
   ledger_ok || die "cannot read the ledger $ROOT/ledger.jsonl"
   [ -e "$ROOT/ledger.jsonl" ] || return 0
@@ -302,17 +319,20 @@ table() {
   json -nRr 'def plain: type == "string" and . != "" and (test("[[:cntrl:]]") | not);
     def time: type == "number" and . > 0 and . < 1e11 and . == floor;
     def id: type == "string" and test("\\A[a-z0-9][a-z0-9-]*\\z");
-    [inputs | select(test("[^[:space:]]")) | {l: ., r: (fromjson? // null)}] as $all | $all[] | .l as $l | .r as $r
-    | if ($r | type) != "object" or ($r.id | id | not) then ["damaged", "", "", "", "", "", ($l | gsub("[[:cntrl:]]"; " ") | .[0:120])]
-      else [(if [$all[] | select(if (.r | type) == "object" then .r.id == $r.id else .l | contains($r.id) end)] | length != 1 then "duplicate"
+    [inputs | select(test("[^[:space:]]")) | {l: ., r: (fromjson? // null)}] as $all
+    | (reduce ($all[].r | objects | .id | strings) as $i ({}; .[$i] += 1)) as $times
+    | [$all[] | select(.r | type != "object") | .l] as $broken
+    | $all[] | .l as $l | .r as $r
+    | if ($r | type) != "object" or ($r.id | id | not) then ["damaged", "", "", "", "", "", ($l | gsub("[[:cntrl:]]"; " ") | .[0:120]), ""]
+      else [(if $times[$r.id] != 1 or any($broken[]; contains($r.id)) then "duplicate"
              elif ($r.project | plain) and ($r.session | plain) and ($r.created | time) and ($r.state | IN("active", "trashed", "purging")) then "ok"
              else "damaged" end),
         $r.id, ($r.state | tostring), (if $r.created | time then $r.created else 0 end | tostring),
         (if $r.trashed == null then "none" elif $r.trashed | time then $r.trashed | tostring else "bad" end),
-        ($r.session | tostring), ($r.project | tostring)] | map(gsub("[[:cntrl:]]"; " ")) end
+        ($r.session | tostring), ($r.project | tostring), (if $r.auto == true then "auto" else "" end)] | map(gsub("[[:cntrl:]]"; " ")) end
     | join("\u001f")' < "$ROOT/ledger.jsonl" | tr -d '\r'
 }
-row() { IFS=$'\x1f' read -r KIND ID STATE CREATED TRASHED SESSION PROJECT; }
+row() { IFS=$'\x1f' read -r KIND ID STATE CREATED TRASHED SESSION PROJECT AUTO; }
 # load <id>: its one good record in ROOT. 1: not there.
 load() {
   local all; all=$(table) || die "cannot read the ledger $ROOT/ledger.jsonl"
@@ -403,8 +423,27 @@ move() {
 }
 
 # --- commands ------------------------------------------------------------------
-cmd_new() {
-  local name=${1,,} project session raw
+# stale: the loaded auto folder had no command of its session for 3 full days.
+# Its use mark is <root>/used/<id>; without one, the time it was made counts.
+stale() {
+  local at=$CREATED mark=$ROOT/used/$ID
+  if there "$mark"; then at=$(stat -c %Y "$mark" 2>/dev/null || stat -f %m "$mark" 2>/dev/null) || return 1; fi
+  [ -n "$at" ] && [ "$at" -le "$now" ] && [ $((now - at)) -ge "$unused" ]
+}
+use() { mkdir -p "$ROOT/used" && true >| "$ROOT/used/$1"; }
+# again <project> <session>: this session's auto folder, the one made last.
+again() {
+  local all best='' at=0
+  all=$(table) || die "cannot read the ledger $ROOT/ledger.jsonl"
+  while row; do
+    [ "$KIND:$STATE:$AUTO" = ok:active:auto ] && [ "$SESSION" = "$2" ] && [ "$(key "$PROJECT")" = "$(key "$1")" ] &&
+      [ "$CREATED" -ge "$at" ] && child active "$ID" && [ -w "$DIR" ] && best=$ID at=$CREATED
+  done <<<"$all"
+  [ -n "$best" ] && child active "$best" && use "$best"
+}
+
+cmd_new() { # <name> [auto]: auto is the temp folder of the session
+  local name=${1,,} project session raw auto=${2:-}
   name=${name//[!abcdefghijklmnopqrstuvwxyz0123456789-]/-}; name=${name:0:40}
   while [ "${name#-}" != "$name" ]; do name=${name#-}; done
   project=$(project) || die "cannot read the current folder"
@@ -433,20 +472,43 @@ cmd_new() {
   use_root "$raw" || die "the scratch root is gone: $raw"
   take "$ROOT/lock.d/owner"
   ledger_ok || die "cannot use the ledger $ROOT/ledger.jsonl; no folder was made"
-  ID=$(printf '%s-%(%y%m%d)T-%04x%04x' "${name:-scratch}" "$now" "$RANDOM" "$RANDOM")
+  if [ -n "$auto" ] && again "$project" "$session"; then drop; printf '%s\n' "$DIR"; return; fi
+  if [ -n "$auto" ]; then ID=$(printf 't-%04x%04x' "$RANDOM" "$RANDOM") # short: see cmd_session
+  else ID=$(printf '%s-%(%y%m%d)T-%04x%04x' "${name:-scratch}" "$now" "$RANDOM" "$RANDOM"); fi
   DIR=$ROOT/active/$ID
+  if [ -n "$auto" ]; then
+    # mktemp -d adds 15 characters, and a socket path may have about 104.
+    raw=$(shell_path "$DIR") || die "cannot read the path $DIR"
+    [ "${#raw}" -le "${LODESTAR_SCRATCH_MAX:-80}" ] || die "no temp folder for this session: $raw has more than 80 characters"
+  fi
   ! there "$ROOT/trash/$ID" && mkdir "$DIR" || die "cannot make the folder $DIR"
   # shellcheck disable=SC2016 -- jq variables
   if ! { { [ ! -e "$ROOT/ledger.jsonl" ] || awk 1 "$ROOT/ledger.jsonl"; } &&
-      json -nc --arg i "$ID" --arg p "$project" --arg s "$session" --argjson c "$now" \
-        '{id: $i, project: $p, session: $s, created: $c, trashed: null, state: "active"}'; } | tr -d '\r' > "$ROOT/ledger.jsonl.new" ||
+      json -nc --arg i "$ID" --arg p "$project" --arg s "$session" --argjson c "$now" --arg a "$auto" \
+        '{id: $i, project: $p, session: $s, created: $c, trashed: null, state: "active"} + if $a == "" then {} else {auto: true} end'; } | tr -d '\r' > "$ROOT/ledger.jsonl.new" ||
     ! { crash ledger-before-rename; swap "$ROOT/ledger.jsonl"; }; then
     rm -f "$ROOT/ledger.jsonl.new"; rmdir "$DIR"
     die "cannot record the folder in $ROOT/ledger.jsonl; no folder was made"
   fi
+  [ -z "$auto" ] || use "$ID"
   reserve
   drop
   printf '%s\n' "$DIR"
+}
+# /c/... on Windows: C:/... would split in a PATH. Git Bash itself converts it
+# for native programs.
+shell_path() { if [ -n "$win" ]; then cygpath -u -- "$1"; else printf '%s\n' "$1"; fi; }
+quoted() { local s; s=$(printf '%s\n' "$1" | sed "s/'/'\\\\''/g") && printf "'%s'" "$s"; }
+
+# cmd_session: prints the line for $CLAUDE_ENV_FILE. It is read before each
+# command, in bash or zsh, so it starts no program: when the folder is there
+# and writable, renew the use mark (>| also under set -C) and name the folder.
+cmd_session() {
+  local dir mark
+  # The traps of the script do not run in $( ): it must drop its own locks.
+  dir=$(trap finish EXIT; trap 'exit 143' TERM HUP; cmd_new t auto) && [ -n "$dir" ] || exit 1
+  mark=$(quoted "$(shell_path "${dir%/active/*}/used/${dir##*/}")") dir=$(quoted "$(shell_path "$dir")")
+  printf 'if [ -d %s ] && [ -w %s ] && { true >| %s; } 2>/dev/null; then export TMPDIR=%s TMP=%s TEMP=%s; fi\n' "$dir" "$dir" "$mark" "$dir" "$dir" "$dir"
 }
 
 cmd_run() { # <id> <session> <command...>
@@ -458,9 +520,7 @@ cmd_run() { # <id> <session> <command...>
   MARKER=$ROOT/runs/$id.$$.$RANDOM
   printf '%s\n' "$ME" > "$MARKER" || die "cannot record the run in $ROOT/runs"
   drop
-  # /c/... on Windows: C:/... would split in a PATH. Git Bash itself converts
-  # it for native programs.
-  tmp=$DIR/tmp; [ -z "$win" ] || tmp=$(cygpath -u -- "$tmp") || die "cannot read the path $tmp"
+  tmp=$(shell_path "$DIR/tmp") || die "cannot read the path $DIR/tmp"
   # Only $1.. are used after the eval: it sets any name back to what it was.
   ( set -- "$tmp" "$@"; eval "$_scratch_env" 2>/dev/null
     export TMPDIR="$1" TMP="$1" TEMP="$1"; shift; exec "$@" )
@@ -469,8 +529,16 @@ cmd_run() { # <id> <session> <command...>
 }
 
 cmd_done() { # <id> <session>
-  local id=$1 from m text
-  open_record "$id"; mine "$2"
+  open_record "$1"; mine "$2"
+  put_away "$1"
+  drop
+  bash "$self" purge >/dev/null || note "$1 is in the trash; the purge of older folders had a problem, see above"
+}
+# put_away <id> [sweep]: the loaded record's folder goes to the trash; under the
+# lock. "sweep": the caller searched it for repositories, and it goes only when
+# no command of its session came in between.
+put_away() {
+  local id=$1 sweep=${2:-} from m text
   child active "$id" || die "refused: $id is not a real folder directly in $ROOT/active (after a crash: see list, restore)"
   from=$DIR
   [ "$STATE" != purging ] || die "refused: $id is being purged"
@@ -479,23 +547,61 @@ cmd_done() { # <id> <session>
     alive "$text"
     case $? in 1) rm -f "$m" ;; *) die "refused: a run of $id is alive, or cannot be confirmed gone: $WHO, $m. If that is no scratch.sh, remove that file by hand" ;; esac
   done
-  ! holds_work "$from" || die "refused: $id holds $WHY"
+  [ -n "$sweep" ] || ! holds_work "$from" || die "refused: $id holds $WHY"
   ! there "$ROOT/trash/$id" || die "refused: $ROOT/trash/$id exists"
   if [ "$TRASHED" != none ]; then change "$id" '.trashed = null' || die "cannot write the ledger of $ROOT; nothing was moved"; fi
   crash done-after-clear
+  [ -z "$sweep" ] || stale || exit 0
   move "$from" "$ROOT/trash/$id" || die "could not move $from to the trash; it stays. Is a program still using it?"
   crash done-after-move
   now=$(date +%s) # the checks may have taken a while
   change "$id" '.state = "trashed" | .trashed = $now' ||
     die "$id is in the trash, but the ledger could not be written. It is kept there; restore $id brings it back"
-  drop
-  bash "$self" purge >/dev/null || note "$id is in the trash; the purge of older folders had a problem, see above"
+  rm -f "$ROOT/used/$id"
+}
+
+# retire <id>: an unused auto folder goes to the trash. In a shell of its own,
+# so a refusal ends only this one. The search for repositories may take long,
+# so it runs without the lock; then the record and the mark are read again.
+retire() (
+  HELD=() TAKING='' MARKER=''
+  trap finish EXIT
+  load "$1" && [ "$STATE:$AUTO" = active:auto ] || exit 0
+  if there "$ROOT/active/$1"; then
+    child active "$1" || die "kept, not a real folder directly in $ROOT/active: $1"
+    ! holds_work "$DIR" || die "kept, $1 holds $WHY"
+  fi
+  take "$ROOT/lock.d/owner"
+  now=$(date +%s)
+  load "$1" && [ "$STATE:$AUTO" = active:auto ] && stale || exit 0
+  if ! there "$ROOT/active/$1"; then
+    # A sweep was killed after its move: the 7 days start now.
+    child trash "$1" || exit 0
+    change "$1" '.state = "trashed" | .trashed = $now' || die "cannot write the ledger of $ROOT"
+    rm -f "$ROOT/used/$1"; exit 0
+  fi
+  put_away "$1" sweep
+)
+cmd_tidy() {
+  local r all rc=0
+  read_roots
+  for r in ${ROOTS[@]+"${ROOTS[@]}"}; do
+    ROOT=$r
+    all=$(table) || { rc=1; continue; }
+    while row; do
+      [ "$KIND:$STATE:$AUTO" = ok:active:auto ] && stale || continue
+      retire "$ID" </dev/null || rc=1
+    done <<<"$all"
+  done
+  cmd_purge || rc=1
+  return "$rc"
 }
 
 cmd_restore() { # <id>
   local id=$1
   open_record "$id"
   [ "$STATE" != purging ] || die "refused: $id is partly deleted"
+  [ -z "$AUTO" ] || use "$id" || die "cannot renew the use mark of $id; nothing was changed"
   if [ "$STATE" = trashed ] && ! there "$ROOT/trash/$id" && child active "$id"; then
     : # an earlier restore stopped after the move: only the record is left to do
   else
@@ -679,12 +785,14 @@ cmd_check() { # <session> <kind>:<path>...: one line each, yes and the project, 
   done
 }
 
-usage() { sed -n '4,9s/^# *//p' "$self" >&2; exit 2; }
+usage() { sed -n '4,11s/^# *//p' "$self" >&2; exit 2; }
 command=${1:-}; [ $# -eq 0 ] || shift
 case $command in
   new) [ $# -eq 1 ] && [ -n "$1" ] || usage; cmd_new "$1" ;;
   list) [ $# -eq 0 ] || usage; cmd_list ;;
   purge) [ $# -eq 0 ] || usage; cmd_purge ;;
+  tidy) [ $# -eq 0 ] || usage; cmd_tidy ;;
+  session-line) [ $# -eq 0 ] || usage; cmd_session ;;
   restore) [ $# -eq 1 ] || usage; cmd_restore "$1" ;;
   check) [ $# -ge 2 ] || usage; cmd_check "$@" ;;
   'done'|run)

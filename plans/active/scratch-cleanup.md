@@ -129,6 +129,7 @@ Phase 1.
 - SC12. `list` shows, for every root, each active and trashed folder with id,
   project, age and size, and marks an active folder older than 7 days as left
   over. Nothing active is ever trashed or deleted because of its age.
+  (Auto folders, one per session: `session-temp.md`, ST6.)
 - SC13. Installing keeps every other hook and setting, and running it twice
   changes nothing the second time. Invalid settings JSON, an existing empty
   file included, stops the install with an error and leaves the file
