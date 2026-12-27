@@ -54,6 +54,13 @@ A home folder with a path over about 55 characters gets no session temp folder
 (ST1's length limit): its temp files go to the system temp folder. On Windows
 the folder's path is 6 characters longer than that of the system temp folder.
 
+A session that was open when the root became `~/.lodestar/t` gets a new, empty
+folder there when it is resumed; the sweep takes the old one after 3 days.
+
+The lock of that root is shared by all projects, and a purge holds it while it
+checks each folder that is due (about 0.2 s each). With very many due folders a
+session start may run into its 15 seconds; it then has the system temp folder.
+
 Out of scope: commands the owner types in their own terminal, CI, Codex, and
 the files in the system temp folder today.
 

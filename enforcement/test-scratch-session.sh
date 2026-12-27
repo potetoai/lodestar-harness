@@ -229,6 +229,13 @@ part_short() {
   t 'ST6 the sweep trashes the unused folders of all projects there' eval 'trashed "$one" && trashed "$two"'
   edit "$one" ".trashed = $(ago 8)"; run sc purge
   t 'ST6 and purge deletes what is due, and only that' eval '[ ! -e "$R/trash/$one" ] && trashed "$two"'
+  sec; for n in 1 2 3 4; do
+    at=$P; [ $((n % 2)) -eq 0 ] || at=$P2
+    (E="$H/env$n"; start "p$n" "$at") >/dev/null 2>&1 &
+  done; wait
+  dirs=$(for n in 1 2 3 4; do E="$H/env$n"; [ -f "$E" ] && folder; echo; done | grep '/active/' | sort -u | wc -l)
+  t 'ST3 four sessions of two projects that start at once get four folders' test "$dirs" -eq 4
+  E="$H/env.sh"; sec
   # A session folder made before this change, in the root of its project.
   R="$HOME/.lodestar/scratch/app"; before=$(CLAUDE_CODE_SESSION_ID=s-old sc new before); before=$(basename "$before")
   edit "$before" '.auto = true'; mkdir -p "$R/used"; : > "$R/used/$before"; old "$before"; run sc tidy
