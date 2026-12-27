@@ -34,9 +34,14 @@ Three phases, one PR each, usable one by one. The owner approved this on
 3. A lint for deletes written inside scripts, and a weekly report of files
    made outside scratch. The report deletes nothing.
 
-Roots: `~/.lodestar/scratch-area` on the home drive; on Windows, for a project
-on another drive, `<drive>:/.lodestar/scratch-area`. Each root holds `active`,
-`trash` and its own ledger, so a move is always a rename on one drive.
+Roots: one per project (owner, 2026-12-27): `~/.lodestar/scratch/<project>` on
+the home drive; on Windows, for a project on another drive,
+`<drive>:/.lodestar/scratch/<project>`. The name is that of the repository's
+main folder, so its worktrees share a root. Folders in the older shared root
+`.lodestar/scratch-area` stay there until they are purged; approved deletes
+still go to its trash. `check`, which the guard waits for, checks only the
+root that holds the path (SC8 holds for all other commands). Each root holds
+`active`, `trash` and its own ledger, so a move is always a rename on one drive.
 `~/.lodestar/scratch-roots.txt` lists the roots.
 
 Out of scope: files that exist on the machine today.
@@ -869,6 +874,7 @@ they lie in a project and git does not ignore them.
 | 2026-12-26 | Phase 3: review 2 (of b53d224): 2 MAJOR, 4 MINOR, all fixed with tests (names after `case`, a line break after `&&`, `bash -c`, subshells, circles, an open comment) | |
 | 2026-12-26 | Phase 3: review 3 (of a310315) approved, 1 MINOR (a false finding after `&& (cmd)`, also after `&& ((n++))`) fixed with tests; the test for the open comment came only now | |
 | 2026-12-26 | Phase 3, LR9, second run by the owner (762fdbb, the same 2306 scripts): 13 findings, all in shell, 10 of them false: 6 in `test-delete-guard-2.sh` (names come from the file that sources it), 4 in `test.sh` (the same name is a loop variable elsewhere). In the projects: 1 finding, not false. The same 8 files not checked. Still more than a third false; a second narrowing or accepting it is the owner's choice | |
+| 2026-12-27 | One scratch root per project instead of one per drive | |
 
 ## Decision log
 
@@ -891,3 +897,4 @@ they lie in a project and git does not ignore them.
 | 2026-12-25 | Review fix M5: a message that holds the output of `ask`, or a line indented by four spaces, does not approve; the owner types the code in a message of its own |
 | 2026-12-26 | When no input arrives at all, the guard passes the call with a visible error instead of blocking: it cannot see which project or command it is, and a block would stop every call in every project, also the owner's line that turns it off |
 | 2026-12-26 | Phase 2b: a listed file is made and dropped through `delete-guard.sh make` and `drop`, and goes to the trash. Watching every command for files it creates would start a program on each call and could not tell who made a file |
+| 2026-12-27 | Owner: "cho mỗi dự án 1 folder riêng đi". A root per project, not a folder level under `active`: ledger, locks, trash and all safety checks stay as they are |

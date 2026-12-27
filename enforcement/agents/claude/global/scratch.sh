@@ -138,15 +138,20 @@ use_root() {
 }
 
 # read_roots [quiet]: every listed root is checked before any is used. ROOTS:
-# those that are there; KNOWN: also those without a folder yet.
-read_roots() {
-  local line
+# those that are there; KNOWN: also those without a folder yet. With a path only
+# the roots that hold it, by spelling: each root costs time to check.
+read_roots() { # [quiet] [path]
+  local line a b
   ROOTS=() KNOWN=()
   [ -e "$roots_file" ] || return 0
   [ -r "$roots_file" ] || die "cannot read $roots_file"
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
     [ -n "$line" ] || continue
+    if [ -n "${2:-}" ]; then
+      a=$2 b=$line; [ -z "$win" ] || a=${a,,} b=${b,,}
+      case $a in "$b"/*) ;; *) continue ;; esac
+    fi
     if ! use_root "$line"; then [ -n "${1:-}" ] || note "skipped, the drive is not connected: $line"; continue; fi
     ! known || continue
     KNOWN+=("$ROOT")
@@ -337,6 +342,19 @@ open_record() {
 g() ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE
   GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false "$@" 2>/dev/null )
 project() { local top; top=$(g rev-parse --show-toplevel) && [ -n "$top" ] || top=.; resolve "$top"; }
+# project_name <project>: the folder name of its root, the same for all worktrees
+# of a repository. Two projects may share one: the ledger tells them apart.
+project_name() {
+  local dir name
+  dir=$(g rev-parse --git-common-dir) && [ -n "$dir" ] && dir=$(resolve "$dir") || dir=$1
+  case ${dir##*/} in .[Gg][Ii][Tt]) dir=${dir%/*} ;; esac
+  name=${dir##*/} name=${name%.git}
+  name=${name//[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-]/-}; name=${name:0:40}
+  while [ "${name#-}" != "$name" ]; do name=${name#-}; done
+  while [ "${name%-}" != "$name" ]; do name=${name%-}; done
+  case ${name,,} in con|prn|aux|nul|com[0-9]|lpt[0-9]) name=project-$name ;; esac # Windows devices
+  printf '%s\n' "${name:-project}"
+}
 mine() { # mine <session named in the command, or empty>: project and session match
   local here; here=$(project) || die "cannot read the current folder"
   [ "$(key "$here")" = "$(key "$PROJECT")" ] || die "refused: $ID belongs to the project $PROJECT, not to $here"
@@ -386,17 +404,18 @@ move() {
 
 # --- commands ------------------------------------------------------------------
 cmd_new() {
-  local name=${1,,} project session raw=$HOME/.lodestar/scratch-area
+  local name=${1,,} project session raw
   name=${name//[!abcdefghijklmnopqrstuvwxyz0123456789-]/-}; name=${name:0:40}
   while [ "${name#-}" != "$name" ]; do name=${name#-}; done
   project=$(project) || die "cannot read the current folder"
   [[ $project != *[[:cntrl:]]* ]] || die "the project path has a control character"
   session=${CLAUDE_CODE_SESSION_ID:-unknown}
   [[ $session != *[[:cntrl:]]* ]] || die "the session id has a control character"
+  raw=$HOME/.lodestar/scratch/$(project_name "$project")
   if [ -n "${LODESTAR_SCRATCH_ROOT+set}" ]; then raw=$LODESTAR_SCRATCH_ROOT
   elif [ -n "$win" ]; then
     raw=$(cygpath -m -- "$raw")
-    case $project in [A-Za-z]:/*) [ "$(key "${project:0:1}")" = "$(key "${raw:0:1}")" ] || raw=${project:0:1}:/.lodestar/scratch-area ;; esac
+    case $project in [A-Za-z]:/*) [ "$(key "${project:0:1}")" = "$(key "${raw:0:1}")" ] || raw=${project:0:1}:/.lodestar/scratch/${raw##*/} ;; esac
   fi
   use_root "$raw" || die "the drive of the scratch root is not connected: $raw"
   raw=$ROOT
@@ -643,15 +662,19 @@ own() {
   ! holds_work "$at"
 }
 cmd_check() { # <session> <kind>:<path>...: one line each, yes and the project, or no and why
-  local arg
+  local arg path
   CHECK_SESSION=$1; shift
-  read_roots quiet
   for arg in "$@"; do
     WHY=
     case $arg in
       work:*) if holds_work "${arg#*:}"; then printf 'no\t%s\n' "$WHY"; else printf 'yes\t\n'; fi; continue ;;
       plain:*) arg=${arg#*:}; if plain_child "${arg%/*}/" "${arg##*/}"; then printf 'yes\t\n'; else printf 'no\ta link or junction\n'; fi; continue ;;
     esac
+    # The guard waits for this, so all roots are checked only when no line of
+    # the list holds the path as it is spelled.
+    path=${arg#*:}; [ -z "$win" ] || path=$(cygpath -m -- "$path")
+    [ -z "$path" ] || read_roots quiet "$path"
+    [ -n "$path" ] && [ "${#ROOTS[@]}" -gt 0 ] || read_roots quiet
     if own "${arg%%:*}" "${arg#*:}"; then printf 'yes\t%s\n' "$PROJECT"; else printf 'no\t%s\n' "$WHY"; fi
   done
 }
