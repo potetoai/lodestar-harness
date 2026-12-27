@@ -44,7 +44,9 @@ Bash command of its session loses its temp folder to the trash (Windows
 refuses the move while a file is open). The folder stays with the project the
 session started in. A folder that `done` refuses for its content (a
 repository with unsaved work, a linked worktree) stays until someone looks;
-the sweep log names it.
+the sweep log names it, and `list` marks it as left over. As with `done`
+(SC4), a repository without any remote does not count as unsaved work: made in
+the temp folder and forgotten there, it is deleted after about 10 days.
 
 Out of scope: commands the owner types in their own terminal, CI, Codex, and
 the files in the system temp folder today.
@@ -56,23 +58,28 @@ the files in the system temp folder today.
   one existing folder under `active` of that project's scratch root, usable by
   Bash, Node and Python, in the `/c/...` form on Windows (a `PATH` entry made
   from it must work). Paths with spaces or quotes work. Its full path has at
-  most 90 characters (Unix sockets allow about 104); a longer one means that
-  nothing is written.
+  most 80 characters: `mktemp -d` adds 15, and a Unix socket path may have
+  about 104. The id is short (10 characters), so on the owner's machine a
+  project name of 30 fits. For a longer path nothing is written, and the
+  session log (`~/.lodestar/scratch-session.log`) says so.
 - ST2. The folder has a ledger record with the hook input's session id, the
   project and `"auto": true`. The delete guard's `check` treats it as this
   session's own scratch.
 - ST3. `session` for a session that already has an active auto folder for the
   same project (resume, compact) uses that folder again and renews its use
-  mark. Running it twice with one `$CLAUDE_ENV_FILE` still gives ST1 and ST4.
+  mark. It takes only a real, writable direct child of `active`, the one made
+  last when there are two; otherwise it makes a new one. Running it twice with one `$CLAUDE_ENV_FILE` still gives ST1 and ST4.
   Two sessions never share a folder, also when they start at the same time.
 - ST4. When the folder is gone or not writable later in the session, commands
   get the temp variables they would have had without the hook, and no error
   text. The line changes no other variable, no shell option and not `$?` of a
-  later command, and starts no process.
+  later command, and starts no process. It works, and renews the use mark,
+  under `set -e`, `set -u` and `set -C`, and in zsh as in Bash.
 - ST5. `session` always exits 0, prints nothing to stdout, and changes nothing
   when `LODESTAR_SKIP_HOOKS=1`, `CLAUDE_ENV_FILE` is unset, the input has no
   session id (missing, empty, `unknown`, or with a control character), or the
-  folder is not in a git repository. When no folder can be made or recorded,
+  folder is not in a git repository. The same holds when `scratch.sh` cannot
+  work at all (no `jq`, no `HOME`, a Bash that is too old). When no folder can be made or recorded,
   it writes nothing to `$CLAUDE_ENV_FILE`. It keeps what other hooks wrote
   there. Killed at any point, it leaves no lock that blocks later commands and
   no half-written line.
@@ -81,7 +88,9 @@ the files in the system temp folder today.
   open over a weekend keeps its folder). Without a mark the time it was made
   counts. A time in the future or not readable means keep. The mark and the
   record are checked again under the root lock directly before the move, so a
-  folder that `session` takes again at that moment stays. `restore` renews the
+  folder that `session` takes again at that moment stays. A sweep that was
+  killed after the move is finished by the next one: the folder counts as
+  trashed from then on. `restore` renews the
   mark, so the next sweep leaves the folder. The 7 days in the trash work as
   for any other folder.
 - ST7. The sweep never moves a folder without `"auto": true`, whatever its
@@ -97,8 +106,9 @@ the files in the system temp folder today.
   before, and reading a ledger of 1,500 records takes at most 2 seconds
   (5.2 s with the old comparison).
 - ST10. `install.sh` registers `session` once on SessionStart with a time
-  limit of 15 seconds (`new` took 3.8 s), drops an entry for it at an older
-  path, and changes nothing on a second run.
+  limit of 15 seconds, drops an entry for it at an older
+  path, and changes nothing on a second run. A normal start takes at most 5
+  seconds on the owner's machine (`new` took 3.8 s), measured before merge.
 
 ## Criteria review
 
@@ -117,6 +127,18 @@ the files in the system temp folder today.
 - MINOR: "valid session id" undefined. Fixed: ST5.
 - MINOR: 15 s without a reason, no `timeout` on macOS. Fixed: the limit is the hook's own in the settings, ST10; ST5 says what a kill leaves.
 - MINOR: subagents not measured. Goes into the live check before merge; the limit for another project is stated.
+- Run 2 (full, 2026-12-27): not read: scratch-cleanup.md outside lines 48 to 140, the delete guard, install.sh, the test files; nothing tried on Linux, macOS or zsh.
+- MAJOR: 90 characters leaves no room for `mktemp -d` and a socket, and is silent. Fixed: ST1.
+- MAJOR: a sweep killed between move and ledger leaves a folder in the trash forever. Fixed: ST6.
+- MAJOR: a recorded folder that is missing, a link or not writable is used again. Fixed: ST3.
+- MAJOR: the mark is not renewed under `set -C`. Fixed: ST4.
+- MAJOR: zsh. Fixed: ST4, tested where zsh is installed.
+- MAJOR: an old Bash, no `jq`, no `HOME`. Fixed: ST5.
+- MINOR: the sweep log is overwritten. Kept: `list` marks such a folder as left over after 7 days.
+- MINOR: a live run is not checked again under the lock. It is: the move uses the checks of `done`, which run under the lock (ST7).
+- MINOR: nothing removes a use mark. Goes into the build: the move to the trash removes it.
+- MINOR: a repository without a remote is not kept. Fixed: stated as a limit.
+- MINOR: the time of a start. Fixed: ST10.
 
 ## Decision log
 
