@@ -7,7 +7,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 S="$here/agents/claude/global/scratch.sh"
-parts='env again refuse sweep back race ledger install'
+parts='env again drive refuse sweep back race ledger install'
 case "$(uname -s)" in MSYS*|MINGW*|CYGWIN*) win=1 ;; *) win= ;; esac
 for required in jq git; do
   command -v "$required" >/dev/null 2>&1 || { echo "Cannot run required fixture tool: $required" >&2; exit 2; }
@@ -66,9 +66,12 @@ start() {
 # cmd <command>: a Bash command of the session, with the env text in front.
 cmd() { (cd "$P" && bash -c "$(cat "$E")"$'\n'"$1"); }
 folder() { cmd 'printf %s "$TMPDIR"'; } # the folder commands get now
+# in_root: that is a folder of this test's root. The temp folder of the test may
+# itself lie in some .../active/..., so its spelling proves nothing.
+in_root() { local d; d=$(folder); [ -d "$d" ] && same "$d/.." "$R/active"; }
 made() { # made <session>: start it on an empty env file; sets DIR, ID
   : > "$E"; run start "$1"; DIR=$(folder) ID=$(basename "$(folder)")
-  case $DIR in */active/*) [ -d "$DIR" ] ;; *) false ;; esac || { broken "no auto folder for $1"; DIR="$H/none" ID=none; }
+  in_root || { broken "no auto folder for $1"; DIR="$H/none" ID=none; }
 }
 ledger() { tr -d '\r' < "$R/ledger.jsonl"; }
 has() { ledger | jq -cR --arg i "$1" 'fromjson? | select(.id == $i)' | jq -e "$2"; }
@@ -159,6 +162,14 @@ part_again() {
   t 'ST3 a start after the folder is gone makes a new one' eval '[ "$second" != "$first" ] && [ -d "$R/active/$second" ]'
   mv "$H/away" "$R/active/$first"; edit "$first" ".created = $(ago 1)"; : > "$E"; run start s-one
   t 'ST3 of two folders of the session, the one made last' eval '[ "$(basename "$(folder)")" = "$second" ]'
+  sec; if [ -n "$win" ]; then echo 'C:/' >> "$LODESTAR_INBOX/scratch-roots.txt"; else echo / >> "$LODESTAR_INBOX/scratch-roots.txt"; fi
+  : > "$E"; run start s-list
+  t 'ST10 a start does not check the other listed roots' in_root
+  one=$R; R="$H/fresh"; : > "$E"; LODESTAR_SCRATCH_ROOT=$R run start s-list
+  t 'ST10 also when its own root is not listed yet' in_root
+  t 'ST10 and that root is listed then' eval '[ "$(grep -c "/fresh\$" "$LODESTAR_INBOX/scratch-roots.txt")" -eq 1 ]'
+  R=$one
+  printf '%s\n' "$(head -n 1 "$LODESTAR_INBOX/scratch-roots.txt")" > "$LODESTAR_INBOX/scratch-roots.txt"
   sec; for n in 1 2 3 4; do
     in="{\"session_id\":\"p$n\"}"; (cd "$P" && CLAUDE_ENV_FILE="$H/env$n" bash "$S" session <<<"$in") >/dev/null 2>&1 &
   done; wait
@@ -168,6 +179,28 @@ part_again() {
   git -C "$P" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x && git -C "$P" worktree add -q "$H/tree" >/dev/null 2>&1 || broken 'fixture: worktree'
   : > "$E"; run start s-one "$H/tree"
   t 'ST3 another worktree is another project: a folder of its own' eval '[ -d "$(folder)" ] && [ "$(basename "$(folder)")" != "$first" ] && same "$(folder)/.." "$R/active"'
+}
+
+# --- ST1: the drive ----------------------------------------------------------------
+part_drive() {
+  begin drive; R="$HOME/.lodestar/scratch/app"
+  if [ -z "$win" ]; then skip 'ST1 a project on another drive: the temp folder is on the home drive' 'Windows only'; return; fi
+  free=; for l in Q R U V W X Y Z; do if [ -z "$free" ] && [ ! -e "$l:/" ]; then free=$l; fi; done
+  if [ -z "$free" ] || ! MSYS2_ARG_CONV_EXCL='*' subst "$free:" "$(cygpath -w "$H")"; then broken 'fixture: no second drive'
+    t 'ST1 a project on another drive: the temp folder is on the home drive' true; return
+  fi
+  trap 'MSYS2_ARG_CONV_EXCL="*" subst "$free:" /D' EXIT
+  P=$(cygpath -u "$free:/app"); unset LODESTAR_SCRATCH_ROOT
+  # git names the real path behind such a drive letter; on a real drive it does not.
+  mkdir "$H/bin"; printf '#!/bin/sh\ncase "$*" in *--show-toplevel*) echo %s:/app ;; *) exec "%s" "$@" ;; esac\n' "$free" "$(command -v git)" > "$H/bin/git"
+  chmod +x "$H/bin/git"; PATH="$H/bin:$PATH"
+  run start s-one; DIR=$(folder)
+  t 'ST1 a project on another drive: the temp folder is on the home drive' same "$DIR/.." "$R/active"
+  run start s-one
+  t 'ST3 and a second start uses it again' test "$(folder)" = "$DIR"
+  t 'ST2 and check takes it as scratch of this session' eval 'sc check s-one "f:$DIR/f" | grep -q "^yes"'
+  run sc new kept
+  t 'SC1 a folder made with new stays on the drive of the project' eval '[ "$rc" = 0 ] && case $out in "$free":/.lodestar/scratch/app/active/kept-*) true ;; *) false ;; esac'
 }
 
 # --- ST5, ST1 length ---------------------------------------------------------------
@@ -192,7 +225,7 @@ part_refuse() {
     LODESTAR_SCRATCH_CRASH=$point run start s-crash
     t "ST5 killed at $point: nothing written, exit 0" eval '[ "$rc" = 0 ] && [ "$(cat "$E")" = "export OTHER=kept" ]'
   done
-  run start s-after; t 'ST5 and no lock blocks the next session' eval 'case $(folder) in */active/*) true ;; *) false ;; esac'
+  run start s-after; t 'ST5 and no lock blocks the next session' in_root
   echo 'export OTHER=kept' > "$E"; mv "$R/ledger.jsonl" "$H/l"; mkdir "$R/ledger.jsonl"; run start s-noledger
   t 'ST5 a folder that cannot be recorded: nothing written, exit 0, no lock left' eval '[ "$rc" = 0 ] && [ -z "$out" ] && [ "$(cat "$E")" = "export OTHER=kept" ] && [ ! -e "$R/lock.d" ]'
 }
@@ -302,7 +335,7 @@ part_install() {
   t 'ST10 a second run changes nothing' eval '[ "$rc" = 0 ] && [ "$before" = "$(cksum < "$CLAUDE_SETTINGS")" ]'
   hook=$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("scratch\\.sh\" session$"))][0] // "false"' "$CLAUDE_SETTINGS" | tr -d '\r')
   (cd "$P" && CLAUDE_ENV_FILE=$E bash -c "$hook" <<<'{"session_id":"installed"}') >/dev/null 2>&1
-  t 'ST10 the installed command works' eval 'case $(folder) in */active/*) true ;; *) false ;; esac'
+  t 'ST10 the installed command works' in_root
   t 'ST10 test.sh runs this file' grep -q '^bash "$here/test-scratch-session.sh" || failed=1' "$here/test.sh"
 }
 

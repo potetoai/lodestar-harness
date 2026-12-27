@@ -451,18 +451,24 @@ cmd_new() { # <name> [auto]: auto is the temp folder of the session
   session=${CLAUDE_CODE_SESSION_ID:-unknown}
   [[ $session != *[[:cntrl:]]* ]] || die "the session id has a control character"
   raw=$HOME/.lodestar/scratch/$(project_name "$project")
+  # The temp folder of a session stays on the home drive, where the system has
+  # its own: on a slow project drive, tests that use a database took 4 times as long.
   if [ -n "${LODESTAR_SCRATCH_ROOT+set}" ]; then raw=$LODESTAR_SCRATCH_ROOT
   elif [ -n "$win" ]; then
     raw=$(cygpath -m -- "$raw")
-    case $project in [A-Za-z]:/*) [ "$(key "${project:0:1}")" = "$(key "${raw:0:1}")" ] || raw=${project:0:1}:/.lodestar/scratch/${raw##*/} ;; esac
+    [ -n "$auto" ] || case $project in [A-Za-z]:/*) [ "$(key "${project:0:1}")" = "$(key "${raw:0:1}")" ] || raw=${project:0:1}:/.lodestar/scratch/${raw##*/} ;; esac
   fi
   use_root "$raw" || die "the drive of the scratch root is not connected: $raw"
   raw=$ROOT
-  read_roots quiet; ROOT=$raw
-  if ! known; then
+  # Checking every listed root takes about 0.5 s each on Windows, and the start
+  # of a session has 15 s: there, its own root by name in the list is enough.
+  listed() {
+    if [ -n "$auto" ]; then [ -e "$roots_file" ] && tr -d '\r' < "$roots_file" | grep -xF ${win:+-i} -- "$ROOT" >/dev/null
+    else read_roots quiet; ROOT=$raw; known; fi
+  }
+  if ! listed; then
     take "$inbox/scratch-roots.lock/owner"
-    read_roots quiet; ROOT=$raw
-    if ! known; then
+    if ! listed; then
       { { [ ! -e "$roots_file" ] || awk 1 "$roots_file"; } && printf '%s\n' "$ROOT"; } > "$roots_file.new" && swap "$roots_file" ||
         die "cannot write $roots_file"
     fi

@@ -36,7 +36,8 @@ Three phases, one PR each, usable one by one. The owner approved this on
 
 Roots: one per project (owner, 2026-12-27): `~/.lodestar/scratch/<project>` on
 the home drive; on Windows, for a project on another drive,
-`<drive>:/.lodestar/scratch/<project>`. The name is that of the repository's
+`<drive>:/.lodestar/scratch/<project>` (the temp folder of a session stays on
+the home drive: `session-temp.md`, ST1). The name is that of the repository's
 main folder, so its worktrees share a root. Folders in the older shared root
 `.lodestar/scratch-area` stay there until they are purged; approved deletes
 still go to its trash. `check`, which the guard waits for, checks only the
