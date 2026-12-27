@@ -187,6 +187,27 @@ part_new() {
   refuse 'SC1 done from the main worktree refuses the folder of a linked one' "project" sc 'done' "$ID"
   sec; mk prefix; new_repo "$H/app2"; CWD="$H/app2"
   refuse 'SC1 projects never match by prefix' "project" sc 'done' "$ID"; CWD=
+
+  # Each project has a root of its own. The temp folder and the home are on one
+  # drive, so the default root is in this home.
+  own_root() { # own_root <project folder> <name>: new without a set root lands in the root of that name
+    CWD=$1; run env -u LODESTAR_SCRATCH_ROOT bash -c 'cd "$1" && bash "$2" new own' _ "$1" "$S"; CWD=
+    [ "$rc" = 0 ] && [ -d "$out" ] && inside "$out" && [ "$(canon "$(dirname "$out")")" = "$(canon "$HOME/.lodestar/scratch/$2/active")" ]
+  }
+  sec; t 'SC1 the default root is named after the project' own_root "$P" app
+  t 'SC1 another project has another root' own_root "$H/app2" app2
+  t 'SC1 a linked worktree uses the root of its repository' own_root "$H/tree2" app
+  mkdir -p "$H/plain/My App.v2"; t 'SC1 without git the root is named after the folder, in plain characters' own_root "$H/plain/My App.v2" My-App-v2
+  mkdir -p "$H/plain/___"; t 'SC1 a folder without a usable name uses the root "project"' own_root "$H/plain/___" project
+  mkdir -p "$H/plain/con-x"; t 'SC1 a name that only starts like a Windows device stays' own_root "$H/plain/con-x" con-x
+  listed() { grep -qi '/scratch/app$' "$LODESTAR_INBOX/scratch-roots.txt" && grep -qi '/scratch/app2$' "$LODESTAR_INBOX/scratch-roots.txt"; }
+  t 'SC1 each root is listed' listed
+  id=$(basename "$(cd "$P" && env -u LODESTAR_SCRATCH_ROOT bash "$S" new fin)")
+  run env -u LODESTAR_SCRATCH_ROOT bash -c 'cd "$1" && bash "$2" done "$3"' _ "$P" "$S" "$id"
+  t 'SC2 done moves it to the trash of its project' eval '[ "$rc" = 0 ] && [ -d "$HOME/.lodestar/scratch/app/trash/$id" ]'
+  id=$(basename "$(cd "$P" && env -u LODESTAR_SCRATCH_ROOT bash "$S" new chk)")
+  run sc check session-main "t:$HOME/.lodestar/scratch/app/active/$id/x" "t:$HOME/.lodestar/scratch/app/trash/$id"
+  t 'SC1 check knows a folder in the root of a project' eval '[ "$(cut -c1-3 <<<"$out" | tr -d "\r\t" | paste -sd, -)" = yes,no ]'
 }
 
 # --- SC10 --------------------------------------------------------------------
