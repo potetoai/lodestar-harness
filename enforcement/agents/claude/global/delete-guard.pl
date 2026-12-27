@@ -353,7 +353,7 @@ sub path_of {
 # own <kind> <path>: scratch.sh says it is own scratch, and of this project.
 sub own {
   my ($kind, $path) = @_;
-  if ($replay) { return $path =~ m{\.lodestar/(?:scratch-area|scratch/[^/]+)/active/([^/]+/)?} && ($1 || $kind eq 'i') ? 1 : 0 }
+  if ($replay) { return $path =~ m{\.lodestar/(?:scratch-area|scratch/[^/]+|t)/active/([^/]+/)?} && ($1 || $kind eq 'i') ? 1 : 0 }
   my $k = key($path, 1);
   return 0 unless grep { index($k, "$_/active/") == 0 } @roots;
   my $ask = "$kind:" . $path;
