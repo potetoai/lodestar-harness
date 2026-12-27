@@ -52,11 +52,15 @@ finding needs.
 
 ## Test and temporary files
 
-Put them in a scratch folder, not in the project or the system temp folder:
+What programs write to the temp folder (`$TMPDIR`, `mktemp`, test tools) lands
+in a scratch folder of this session by itself, and goes to a trash after 3
+days without a command. Nothing to keep belongs there. For files you make
+yourself, or want apart, use a scratch folder, not the project or the system
+temp folder:
 `bash {{LODESTAR_HOME}}/enforcement/agents/claude/global/scratch.sh new <name>`
-prints its path; the last part is the id. Start test commands with
-`scratch.sh run <id> -- <command>` (same path), so their temp files land there
-too. When the task ends, call `scratch.sh done <id>`: the folder goes to a
+prints its path; the last part is the id. `scratch.sh run <id> -- <command>`
+(same path) puts the temp files of one command there too; use it when
+`$TMPDIR` does not name a scratch folder. When the task ends, call `scratch.sh done <id>`: the folder goes to a
 trash for 7 days. This holds for subagents too.
 
 ## For questions

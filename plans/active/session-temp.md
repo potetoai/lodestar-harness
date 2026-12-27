@@ -70,7 +70,8 @@ the files in the system temp folder today.
   mark. It takes only a real, writable direct child of `active`, the one made
   last when there are two; otherwise it makes a new one. Running it twice with one `$CLAUDE_ENV_FILE` still gives ST1 and ST4.
   Two sessions never share a folder, also when they start at the same time.
-- ST4. When the folder is gone or not writable later in the session, commands
+- ST4. When the folder is gone or not writable later in the session, or its use
+  mark cannot be renewed, commands
   get the temp variables they would have had without the hook, and no error
   text. The line changes no other variable, no shell option and not `$?` of a
   later command, and starts no process. It works, and renews the use mark,
@@ -119,7 +120,7 @@ the files in the system temp folder today.
 - MAJOR: a restored folder is trashed again at once. Fixed: ST6.
 - MAJOR: folders with a repository `done` refuses stay forever, silently. Fixed in part: the sweep log names them (ST7); they stay, as losing work is worse than a leftover.
 - MAJOR: a search under the root lock starves other commands. Fixed: ST8.
-- MAJOR: path length. Fixed: ST1, 90 characters.
+- MAJOR: path length. Fixed: ST1, 90 characters (80 since run 2).
 - MAJOR: a folder that is there but not writable. Fixed: ST4.
 - MAJOR: ledger growth and the quadratic comparison. Fixed: ST9.
 - MINOR: the guard blocks variables also in own scratch. Kept: ST2 speaks of `check` only; the guard's literal path rule does not change here.
@@ -139,6 +140,8 @@ the files in the system temp folder today.
 - MINOR: nothing removes a use mark. Goes into the build: the move to the trash removes it.
 - MINOR: a repository without a remote is not kept. Fixed: stated as a limit.
 - MINOR: the time of a start. Fixed: ST10.
+- Run 3 (narrowed, 2026-12-27): the criteria changed after run 2; not read: scratch-cleanup.md; no tests run.
+- MINOR: ST4 did not name a use mark that cannot be renewed. Fixed.
 
 ## Decision log
 
@@ -150,3 +153,4 @@ the files in the system temp folder today.
 
 | Date | Step |
 |---|---|
+| 2026-12-27 | Three critic runs, tests, build. |

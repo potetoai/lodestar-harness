@@ -54,7 +54,8 @@ bash /path/to/lodestar-harness/enforcement/agents/codex/global/install.sh
 Global installation registers session-start readiness/maintenance, per-prompt
 readiness and post-tool context reminders; for Claude also the session-start
 sweep of `scratch.sh`, which deletes scratch folders 7 days after they went to
-the trash, and the delete guard with its lint (both silent in a project where
+the trash, its session hook, which gives every Bash command of a session a
+temp folder in scratch (unused for 3 days, it goes to the trash), and the delete guard with its lint (both silent in a project where
 `delete-guard.sh on` was not run). Claude uses `~/.claude/settings.json`;
 Codex uses `<CODEX_HOME>/hooks.json`. The machine setup command installs Codex
 instructions and hooks in both the default and active homes. Existing Orca

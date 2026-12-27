@@ -7,7 +7,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 S="$here/agents/claude/global/scratch.sh"
-parts='env again refuse sweep race ledger install'
+parts='env again refuse sweep back race ledger install'
 case "$(uname -s)" in MSYS*|MINGW*|CYGWIN*) win=1 ;; *) win= ;; esac
 for required in jq git; do
   command -v "$required" >/dev/null 2>&1 || { echo "Cannot run required fixture tool: $required" >&2; exit 2; }
@@ -124,6 +124,9 @@ part_env() {
     t "ST4 the line works in $sh under set -euC" test "$under" = "$DIR"
     t "ST4 and renews the use mark there ($sh)" eval '[ -n "$(find "$R/used/$ID" -mmin -5)" ]'
   done
+  mv "$R/used" "$H/used"; echo x > "$R/used"
+  t 'ST4 a use mark that cannot be renewed: the normal temp folder, no error text' gives_normal
+  mv "$R/used" "$H/no-folder"; mv "$H/used" "$R/used"
   mv "$DIR" "$H/away"
   t 'ST4 a folder that is gone: the normal temp folder, no error text' gives_normal
   t 'ST4 and also under set -eu' eval '(cd "$P" && bash -euc "$(cat "$E")"$'"'\n'"'"true")'
@@ -176,7 +179,7 @@ part_refuse() {
     run eval '(cd "$P" && CLAUDE_ENV_FILE=$E bash "$S" session <<<"$in")'; t "ST5 the input '$in': nothing" quiet
   done
   mkdir "$H/plain"; run start s-plain "$H/plain"; t 'ST5 no git repository: nothing' quiet
-  LODESTAR_SCRATCH_MAX= run start s-long; t 'ST1 a path over 80 characters: nothing written, and the log says so' eval '[ ${#R} -gt 60 ] && quiet && grep -q "80 characters" "$LODESTAR_INBOX/scratch-session.log"'
+  long=$H/$(printf 'x%.0s' {1..80}); LODESTAR_SCRATCH_ROOT=$long LODESTAR_SCRATCH_MAX= run start s-long; t 'ST1 a path over 80 characters: nothing written, and the log says so' eval 'quiet && [ -z "$(ls "$long/active")" ] && grep -q "80 characters" "$LODESTAR_INBOX/scratch-session.log"'
   sec; cp "$R/ledger.jsonl" "$H/ledger.keep"
   for point in ledger-before-rename; do
     LODESTAR_SCRATCH_CRASH=$point run start s-crash
@@ -216,6 +219,9 @@ part_sweep() {
   t 'ST7 only auto true counts, not another value' active "$odd"
   t 'ST7 a folder made with new stays, whatever its name and age' active "$named"
   t 'ST7 the purge still runs' eval '[ ! -e "$R/trash/$due" ]'
+}
+part_back() {
+  begin back; made idle; idle=$ID; old "$idle"; run sc tidy
   run sc restore "$idle"; run sc tidy
   t 'ST6 a restored folder stays at the next sweep' active "$idle"
   old "$idle"; run sc tidy
@@ -228,6 +234,7 @@ part_sweep() {
   sec
 
   # The hook as it is installed: in the background, for every listed root.
+  made repo; repo=$ID; git init -q --bare "$H/far.git"; git clone -q "$H/far.git" "$DIR/clone" 2>/dev/null; echo work > "$DIR/clone/new"; old "$repo"
   made hooked; hooked=$ID; old "$hooked"
   t0=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000'); run sc sweep
   took=$(( $(perl -MTime::HiRes=time -e 'printf "%d", time * 1000') - t0 ))
@@ -258,7 +265,7 @@ part_ledger() {
   begin ledger; made one; one=$ID
   before=$(basename "$(CLAUDE_CODE_SESSION_ID=x sc new before)")
   t 'ST9 a record of new has no auto' has "$before" '.auto != true'
-  jq -nc --arg p "$P" 'range(1500) | {id: "gone-\(.)", project: $p, session: "s", created: 1700000000, trashed: 1700000000, state: "purging"}' | tr -d '\r' >> "$R/ledger.jsonl"
+  jq -nc --arg p "$P" 'range(1500) | {id: "gone-\(.)", project: $p, session: "s", created: 1700000000, trashed: null, state: "active"}' | tr -d '\r' >> "$R/ledger.jsonl"
   # The time of the check with 1,500 records, less the time with none.
   took() { local a; a=$(perl -MTime::HiRes=time -e 'print time'); sc check one "f:$R/active/$one/f" >/dev/null; perl -MTime::HiRes=time -e 'printf "%d", (time - $ARGV[0]) * 1000' "$a"; }
   big=$(took); cp "$R/ledger.jsonl" "$H/big"; head -n 2 "$H/big" > "$R/ledger.jsonl"; small=$(took); cat "$H/big" > "$R/ledger.jsonl"
