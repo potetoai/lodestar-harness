@@ -57,7 +57,9 @@ the files in the system temp folder today.
 
 - ST1. After `session` ran in a git repository, a Bash command that has the
   text of `$CLAUDE_ENV_FILE` in front gets `TMPDIR`, `TMP` and `TEMP` naming
-  one existing folder under `active` of that project's scratch root, usable by
+  one existing folder under `active` of that project's scratch root on the home
+  drive (`~/.lodestar/scratch/<project>`, also when the project is on another
+  drive; `new` keeps the project's drive), usable by
   Bash, Node and Python, in the `/c/...` form on Windows (a `PATH` entry made
   from it must work). Paths with spaces or quotes work. Its full path has at
   most 80 characters: `mktemp -d` adds 15, and a Unix socket path may have
@@ -150,6 +152,7 @@ the files in the system temp folder today.
 | Date | Decision |
 |---|---|
 | 2026-12-27 | One hook for all projects instead of a test-config change in each: the owner prefers general causes, and it covers every tool that reads the temp variables. |
+| 2026-12-27 | The session temp folder is on the home drive, not the project's (ST1). Goal check: on a slow project drive one database commit took about 90 ms instead of 3, and 5 test files 41 s instead of 9. |
 
 ## Progress log
 
@@ -157,3 +160,4 @@ the files in the system temp folder today.
 |---|---|
 | 2026-12-27 | Three critic runs, tests, build. |
 | 2026-12-27 | PR #290: review found 5 points (a lock left behind, `done` reading a variable of the caller, BSD sed, restore after a kill, a small race); all fixed, tests first. |
+| 2026-12-27 | Goal check, a new session with a plain test run in three projects: each got its own temp folder and nothing traced to the tests landed in the system temp folder. It also showed the slow drive; fixed. |

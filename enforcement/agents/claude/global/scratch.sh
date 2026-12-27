@@ -451,10 +451,12 @@ cmd_new() { # <name> [auto]: auto is the temp folder of the session
   session=${CLAUDE_CODE_SESSION_ID:-unknown}
   [[ $session != *[[:cntrl:]]* ]] || die "the session id has a control character"
   raw=$HOME/.lodestar/scratch/$(project_name "$project")
+  # The temp folder of a session stays on the home drive, where the system has
+  # its own: on a slow project drive, tests that use a database took 4 times as long.
   if [ -n "${LODESTAR_SCRATCH_ROOT+set}" ]; then raw=$LODESTAR_SCRATCH_ROOT
   elif [ -n "$win" ]; then
     raw=$(cygpath -m -- "$raw")
-    case $project in [A-Za-z]:/*) [ "$(key "${project:0:1}")" = "$(key "${raw:0:1}")" ] || raw=${project:0:1}:/.lodestar/scratch/${raw##*/} ;; esac
+    [ -n "$auto" ] || case $project in [A-Za-z]:/*) [ "$(key "${project:0:1}")" = "$(key "${raw:0:1}")" ] || raw=${project:0:1}:/.lodestar/scratch/${raw##*/} ;; esac
   fi
   use_root "$raw" || die "the drive of the scratch root is not connected: $raw"
   raw=$ROOT
