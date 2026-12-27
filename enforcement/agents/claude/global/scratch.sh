@@ -462,11 +462,13 @@ cmd_new() { # <name> [auto]: auto is the temp folder of the session
   raw=$ROOT
   # Checking every listed root takes about 0.5 s each on Windows, and the start
   # of a session has 15 s: there, its own root by name in the list is enough.
-  if [ -z "$auto" ] || ! grep -qxF -- "$ROOT" "$roots_file" 2>/dev/null; then read_roots quiet; ROOT=$raw; else KNOWN=("$ROOT"); fi
-  if ! known; then
+  listed() {
+    if [ -n "$auto" ]; then [ -e "$roots_file" ] && tr -d '\r' < "$roots_file" | grep -xF ${win:+-i} -- "$ROOT" >/dev/null
+    else read_roots quiet; ROOT=$raw; known; fi
+  }
+  if ! listed; then
     take "$inbox/scratch-roots.lock/owner"
-    read_roots quiet; ROOT=$raw
-    if ! known; then
+    if ! listed; then
       { { [ ! -e "$roots_file" ] || awk 1 "$roots_file"; } && printf '%s\n' "$ROOT"; } > "$roots_file.new" && swap "$roots_file" ||
         die "cannot write $roots_file"
     fi

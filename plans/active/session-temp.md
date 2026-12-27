@@ -117,8 +117,8 @@ the files in the system temp folder today.
   limit of 15 seconds, drops an entry for it at an older
   path, and changes nothing on a second run. A normal start takes at most 5
   seconds on the owner's machine (`new` took 3.8 s), measured before merge.
-  Its time does not grow with the number of listed roots: once its own root is
-  listed, a start does not check the others (SC8 holds for `new`).
+  Its time does not grow with the number of listed roots: a start checks only
+  its own root, not the others (SC8 holds for `new`).
 
 ## Criteria review
 
