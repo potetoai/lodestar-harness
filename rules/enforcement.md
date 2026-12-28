@@ -116,7 +116,8 @@ checked by the onboarding report and review.
 | A4b | `.codex/hooks.json` registers the same hooks for Codex on their event and matcher, through `.claude/hooks/codex-hook.sh` | Required |
 | A4c | Codex trusts the project and its current hooks (`/hooks` in Codex; it skips untrusted hooks); asked from Codex, not read from `config.toml`; not run with `--quiet` | Recommended |
 | A5 | `.github/workflows/ci.yml` | Required |
-| A6 | `.gitignore`; no committed `.env`; `.env.example` when `.env` is used | Required |
+| A6 | `.gitignore`; no committed `.env`, `.env.local`, `.env.<name>.local`, `.dev.vars` or `.dev.vars.<name>`; `.env.example` when `.env` is used | Required |
+| A6c | No other committed environment file (`.env.<name>`, `<name>.env`, `.envrc`); fine when it holds only public settings | Recommended |
 | A7 | CI runs a secret scan (gitleaks) | Required |
 | A7b | CI runs the PR checks (`ci-checks.sh`, section 6) | Required |
 | A8 | `.ai/invariants.md`, `feedback-log.md`, `tech-debt.md`, `plans/{active,completed}/` | Required |

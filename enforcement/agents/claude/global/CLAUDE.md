@@ -66,6 +66,14 @@ prints its path; the last part is the id. `scratch.sh run <id> -- <command>`
 `$TMPDIR` does not name a scratch folder. When the task ends, call `scratch.sh done <id>`: the folder goes to a
 trash for 7 days. This holds for subagents too.
 
+## Files that hold keys
+
+Do not open `.env` files or key files: what you read stays in the transcript. Use
+`bash {{LODESTAR_HOME}}/enforcement/agents/claude/global/env-guard.sh names <file>`
+(variable names only), `add <file> <NAME>` (an empty line for the owner to fill
+in) or `copy --from|--to <worktree>`. Only the owner switches the guard, by
+typing "tắt khóa env" or "bật khóa env".
+
 ## For questions
 
 Answer questions directly: a question gets an answer, not a change. Any change
