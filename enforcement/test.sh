@@ -641,7 +641,7 @@ acin() { jq -nc --arg t "$(native "$ac/t.jsonl")" '{transcript_path:$t,session_i
 acsay() { jq -nc --arg x "$1" '{type:"assistant",message:{content:[{type:"text",text:$x}],usage:{input_tokens:210000}}}' >> "$ac/t.jsonl"; [ -n "${2:-}" ] || acend; }
 acend() { echo '{"type":"system","subtype":"turn_duration"}' >> "$ac/t.jsonl"; }
 # The worker is detached: wait for its outcome (sent text or a note).
-fresh() { rm -f "$ac/sent" "$ac/flag.last" "$ac"/flag.pending-* "$ac"/state/*-auto-cleared; }
+fresh() { rm -f "$ac/sent" "$ac/out" "$ac"/flag.last* "$ac"/flag.pending-* "$ac"/state/*-auto-cleared; }
 acstop() { fresh; acr auto-clear.sh <<<"$(acin)"
   for _ in $(seq 1 "${1:-60}"); do [ -s "$ac/sent" ] || [ -s "$ac/flag.last" ] && break; sleep 0.1; done; }
 nosend() { [ ! -e "$ac/sent" ]; }
@@ -700,34 +700,44 @@ acr context-nudge.sh <<<"$(acin)" 2>/dev/null; acsay 'Lodestar: auto-clear'
 acstop; t "auto-clear takes a handoff the next reminder followed at once" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
 # A Stop hook sends the agent back after its marker; a reminder comes during the fix.
 ago() { local s=$(($(date +%s) - $1 * 60)); touch -t "$(date -d "@$s" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$s" +%Y%m%d%H%M.%S)" "$2"; }
-acagain() { fresh; acr auto-clear.sh <<<"$(acin | jq -c --argjson a "$1" '.stop_hook_active = $a | .last_assistant_message = "Done.\nLodestar: auto-clear"')"
-  for _ in $(seq 1 60); do [ -s "$ac/sent" ] || [ -s "$ac/flag.last" ] && break; sleep 0.1; done; }
+asks() { jq -e '.decision == "block" and (.reason | test("handoff.md is missing, or older"))' "$ac/out" >/dev/null 2>&1; }
+tells() { jq -e 'has("decision") | not' "$ac/out" >/dev/null && grep -q 'systemMessage.*Type /clear' "$ac/out"; }
+acagain() { fresh; acr auto-clear.sh <<<"$(acin | jq -c --argjson a "$1" '.stop_hook_active = $a | .last_assistant_message = "Done.\nLodestar: auto-clear"')" > "$ac/out"
+  for _ in $(seq 1 60); do asks || [ -s "$ac/sent" ] || [ -s "$ac/flag.last" ] && break; sleep 0.1; done; }
 ago 12 "$ac/p/.ai/handoff.md"; for f in "$ac"/state/*-context-last; do ago 13 "$f"; done
 acagain false; touch "$ac"/state/*-context-last
 acagain true; t "auto-clear keeps the handoff of a turn that a Stop hook sent back to work" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
-acagain false; t "auto-clear: a new turn after a later reminder needs a new handoff" held "no handoff written"
+acagain false; t "auto-clear: a new turn after a later reminder needs a new handoff, and the agent is told" asks
+t "auto-clear types nothing when it sends the agent back" bash -c 'sleep 1; [ ! -e "$1/sent" ] && [ ! -e "$1/flag.last" ]' _ "$ac"
 acagain true; t "auto-clear: a handoff too old at the first stop stays too old" held "no handoff written"
+t "auto-clear sends the agent back once per turn, then tells the owner" tells
+t "auto-clear keeps one note per terminal" grep -q "no handoff written" "$ac/flag.last-term_a"
+echo "other terminal" > "$ac/flag.last"
+t "auto-clear status shows the note of its own terminal" bash -c 'grep -q "no handoff written" <<<"$1" && ! grep -q other <<<"$1"' _ "$(acr auto-clear.sh status)"
+t "auto-clear status outside a terminal shows the latest note" grep -q "other terminal" <<<"$(H= acr auto-clear.sh status)"
+acagain false; echo x > "$ac/p/.ai/handoff.md"; acagain true
+t "auto-clear clears once the agent wrote the handoff it was sent back for" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
 for f in "$ac"/state/*-context-last; do ago 40 "$f"; done; acagain false; ago 31 "$ac/p/.ai/handoff.md"
-acagain true; t "auto-clear: a handoff over 30 minutes old never counts" held "no handoff written"
+acagain true; t "auto-clear: a handoff over 30 minutes old never counts" asks
 rm "$ac/p/.ai/handoff.md"; acstop; t "auto-clear needs a handoff" held "no handoff written"
 rm -r "$ac/state"
 # A task done without a PR: no reminder came, the marker itself is the sign.
 fresh; echo x > "$ac/p/.ai/handoff.md"; acr auto-clear.sh <<<"$(acin | jq -c '.last_assistant_message = "Done."')"; sleep 1
 t "auto-clear: no reminder and no marker does nothing" bash -c '[ ! -e "$1/sent" ] && [ ! -e "$1/flag.last" ]' _ "$ac"
-acdone() { fresh; acr auto-clear.sh <<<"$(acin | jq -c '.last_assistant_message = "Done.\nLodestar: auto-clear\n"')"
-  for _ in $(seq 1 60); do [ -s "$ac/sent" ] || [ -s "$ac/flag.last" ] && break; sleep 0.1; done; }
+acdone() { fresh; acr auto-clear.sh <<<"$(acin | jq -c '.last_assistant_message = "Done.\nLodestar: auto-clear\n"')" > "$ac/out"
+  for _ in $(seq 1 60); do asks || [ -s "$ac/sent" ] || [ -s "$ac/flag.last" ] && break; sleep 0.1; done; }
 acdone; t "auto-clear: a done task clears without a reminder" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
 ago 12 "$ac/p/.ai/handoff.md"; touch "$(ls "$ac"/state/*-context-stop | sed 's/stop$/last/')"
 acagain true; t "auto-clear: the first reminder during the fix keeps the handoff too" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
 rm "$ac"/state/*-context-last
-touch -t 202001010000 "$ac/p/.ai/handoff.md"; acdone; t "auto-clear: a done task needs a new handoff" held "no handoff written"
+touch -t 202001010000 "$ac/p/.ai/handoff.md"; acdone; t "auto-clear: a done task needs a new handoff" asks
 acr context-nudge.sh <<<"$(acin)" 2>/dev/null; touch -t 202001010001 "$ac"/state/*-context-last
-acdone; t "auto-clear: an old reminder does not make an old handoff count" held "no handoff written"; rm -r "$ac/state"
+acdone; t "auto-clear: an old reminder does not make an old handoff count" asks; rm -r "$ac/state"
 # A merged PR ends the session at any context size.
-acdone; git -C "$ac/p" init -q; echo "PR 9 merged" > "$ac/p/.git/lodestar-task-done"; sedi 's/290000/5000/; s/210000/5000/' "$ac/t.jsonl"
+echo x > "$ac/p/.ai/handoff.md"; acdone; git -C "$ac/p" init -q; echo "PR 9 merged" > "$ac/p/.git/lodestar-task-done"; sedi 's/290000/5000/; s/210000/5000/' "$ac/t.jsonl"
 out=$(acr context-nudge.sh <<<"$(acin)" 2>&1)
 t "auto-clear on: a merged PR names the marker, far below 200k" bash -c 'grep -q "PR 9 merged" <<<"$1" && grep -q "alone: Lodestar: auto-clear$" <<<"$1" && ! grep -q "go on with its next step" <<<"$1"' _ "$out"
-ago 12 "$ac/p/.ai/handoff.md"; acagain true; t "auto-clear: a PR merged during the fix needs a new handoff" held "no handoff written"
+ago 12 "$ac/p/.ai/handoff.md"; acagain true; t "auto-clear: a PR merged during the fix needs a new handoff" asks
 echo x > "$ac/p/.ai/handoff.md"; acstop; t "auto-clear clears after a merged PR" [ "$(cat "$ac/sent" 2>/dev/null)" = 'term_a|/clear' ]
 rm -r "$ac/state"; sedi 's/5000/210000/' "$ac/t.jsonl"
 out=$(acr context-nudge.sh <<<"$(acin)" 2>&1)

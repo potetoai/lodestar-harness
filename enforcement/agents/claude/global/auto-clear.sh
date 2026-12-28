@@ -44,7 +44,10 @@ case ${1:-} in
     rm -f "$flag" && echo "Auto-clear is off."; exit ;;
   status)
     [ -f "$flag" ] && echo on || echo off
-    [ ! -f "$flag.last" ] || cat "$flag.last"
+    # This terminal's own outcome; outside one, the latest of all terminals.
+    last=$flag.last-$handle
+    [ -n "$handle" ] && [ -f "$last" ] || last=$flag.last
+    [ ! -f "$last" ] || cat "$last"
     exit 0 ;;
 esac
 
@@ -55,7 +58,7 @@ command -v orca >/dev/null && command -v jq >/dev/null || exit 0
 pending=$flag.pending-$handle
 stamp=$flag.session-$handle   # the session this terminal runs now
 
-note() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M')" "$*" > "$flag.last"; }
+note() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M')" "$*" | tee "$flag.last-$handle" > "$flag.last"; }
 send_fixed() {
   case $1 in clear) set -- /clear ;; continue) set -- continue ;; *) return 1 ;; esac
   # Git Bash would turn /clear into a Windows path.
@@ -120,8 +123,9 @@ case ${1:-} in
     first=$reminder_dir/$reminder_key-context-stop   # see handoff_fresh
     ended=
     jq -e --arg m "$marker" '.last_assistant_message // "" | strings | gsub("\\s+$"; "") | split("\n") | last == $m' <<<"$input" >/dev/null 2>&1 && ended=1
+    asked=$reminder_dir/$reminder_key-handoff-asked
     if ! jq -e '.stop_hook_active == true' <<<"$input" >/dev/null 2>&1; then
-      rm -f "$first"
+      rm -f "$first" "$asked"
       if [ -n "$ended" ]; then
         mkdir -p "$reminder_dir" 2>/dev/null   # no reminder has made it yet
         { mtime "$reminded" || echo 0; } > "$first"
@@ -131,6 +135,15 @@ case ${1:-} in
     # the worker checks the rest and notes why it held.
     [ -f "$reminded" ] || [ -n "$ended" ] || exit 0
     mkdir -p "$reminder_dir" 2>/dev/null
+    # The worker would hold without a word: send the agent back to write the
+    # handoff, once per turn. If it is still not there, the owner is told.
+    if [ -n "$ended" ] && ! handoff_fresh "$handoff" "$reminded" "$first"; then
+      if reminder_create "$asked"; then
+        jq -nc --arg h "$handoff" --arg m "$marker" '{decision: "block", reason: ("Lodestar: this session was not cleared: \($h) is missing, or older than 30 minutes or than the last reminder. Overwrite it now with the current state and next step (also when nothing changed), then end your message again with this exact last line, alone: " + $m)}'
+        exit 0
+      fi
+      jq -nc '{systemMessage: "Lodestar: the session did not clear itself, the handoff is not up to date. Type /clear, then \"continue\"."}'
+    fi
     detach --send-clear "$transcript" "$session" "$reminder_dir/$reminder_key-auto-cleared" "$handoff" "$reminded" "$first"
     ;;
   --send-clear)
