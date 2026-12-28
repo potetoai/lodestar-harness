@@ -39,12 +39,13 @@ sub in_or_is { my ($k, $dir) = @_; $k eq $dir || index($k, "$dir/") == 0 } # bot
 
 # --- other programs ------------------------------------------------------------
 our $git_failed = 0;
+our $child; # the program that capture waits for
 sub capture { # output and exit code; its errors are not shown
   my @cmd = @_;
   my $pid = open(my $h, '-|');
   return ('', 127) unless defined $pid;
   if (!$pid) { open STDERR, '>', '/dev/null'; open STDIN, '<', '/dev/null'; exec { $cmd[0] } @cmd or exit 127 }
-  local $/; my $o = <$h>; close $h;
+  $child = $pid; local $/; my $o = <$h>; close $h; undef $child;
   $o //= ''; return ($o, $? >> 8 || $? & 127);
 }
 sub git { my $dir = shift; my ($o, $rc) = capture('git', '-C', $dir, '-c', 'core.fsmonitor=false', '-c', 'core.quotepath=off', @_); $o =~ s/\r\n/\n/g; wantarray ? ($o, $rc) : $o }

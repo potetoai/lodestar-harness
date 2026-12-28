@@ -32,6 +32,11 @@ my (%on, %ps_on, %tool, %helper);
 sub on { my ($names, $do) = @_; push @{$on{$_}}, $do for split ' ', $names }
 sub ps_on { my ($names, $do) = @_; push @{$ps_on{$_}}, $do for split ' ', $names }
 
+# A call that takes too long: env-guard.sh waits 10 seconds and then decides by
+# itself. Nothing may go on after that, so the program that runs is stopped too.
+our $child; # guard-lib.pl
+sub time_limit { $SIG{ALRM} = sub { kill 'KILL', $child if $child; exit 1 }; alarm 9 }
+
 # --- JSON ----------------------------------------------------------------------------
 # json <text>: strings as bytes, objects and arrays as references. Dies on anything else.
 my %json_esc = (n => "\n", t => "\t", r => "\r", b => "\b", f => "\f", '"' => '"', '\\' => '\\', '/' => '/');
@@ -128,7 +133,7 @@ my (@bad, %said, $note, $about_guard, $switches); # $about_guard: the call names
 sub shown { my $p = shift; $p =~ s/\Q$unknown\E+/.../g; $p =~ s{^\.\.\./}{} if $p =~ m{^\.\.\./[^/]+$}; $p =~ s/[^\w.\/~: \x80-\xff-]/?/g; substr $p, 0, 200 }
 # block <what: a key of %why, or a text> <secret> [hint]: the call must not run. {} as the
 # secret: no file is known, the text is the whole line. The hint is the way out.
-sub block { my ($what, $s, $hint) = @_; push @bad, [$what, $s, $hint] unless $said{"$what " . ($s->{path} // '')}++ }
+sub block { my ($what, $s, $hint) = @_; push @bad, [$what, $s, $hint, !$remote && index($s->{path} // '', $unknown) >= 0] unless $said{"$what " . ($s->{path} // '')}++ }
 my %why = (
   read => 'this call would print, copy or send it',
   replace => 'this call would replace or change it, and its keys would be lost',
@@ -144,8 +149,9 @@ sub answer {
   if (!@bad) { print defined $note ? "NOTE$note" : 'PASS'; return }
   my $g = "bash $self_dir/env-guard.sh"; my (@l, %do);
   for (@bad[0 .. ($#bad > 4 ? 4 : $#bad)]) {
-    my ($what, $s, $hint) = @$_; $do{0} //= $hint if defined $hint; if (!defined $s->{path}) { push @l, "- $what."; next } my $f = shown($s->{path});
+    my ($what, $s, $hint, $lost) = @$_; $do{0} //= $hint if defined $hint; if (!defined $s->{path}) { push @l, "- $what."; next } my $f = shown($s->{path});
     push @l, "- $f holds keys: " . ($why{$what} // $what) . '.';
+    push @l, '  The folder is not known to the guard (a part of the path is in a variable or a command); write the path out, then it can look.' if $lost;
     push @l, '  git tracks it, but it differs from the commit, so it counts as secret until the commit.' if $s->{changed};
     if ($what eq 'compose') { $do{0} //= 'Use a form that prints no values: docker compose config -q, or --services.' }
     elsif ($what eq 'lose') { $do{2} = 'Move it to a safe place first when it is still needed, or ask the owner to delete it.' }
@@ -285,6 +291,13 @@ sub judge_words { # a program and its arguments; $c carries heredocs and the pip
   if ($shell eq 'ps') { my $do = $ps_on{lc $w[0]{v}}; if ($do) { shift @w; $_->($c, @w) for @$do; return } }
   $prints = 1 if $shell ne 'ps' && bare_env(@w);
   @w = unwrap(@w) or return; my $n = name_of(shift @w);
+  if ($n =~ /^(?:uv|poetry|pipenv|pdm|rye)$/) { # <tool> run <program>
+    my $long = 'directory project config-file color cache-dir'; (undef, @w) = opts('+CP', $long, @w); return unless @w && $w[0]{v} eq 'run';
+    (undef, @w) = opts('+pPCw', "$long with with-editable with-requirements extra group only-group no-group package python env-file index index-url default-index extra-index-url find-links", @w[1 .. $#w]);
+    return judge_words($c, @w);
+  }
+  if ($n =~ /^(?:pnpm|yarn)$/) { my (undef, @r) = opts('+CF', 'filter dir cwd', @w); @w = @r if @r && $r[0]{v} =~ /^(?:exec|dlx|x)$/; return judge_words($c, @r) if @r && $r[0]{v} =~ /^(?:vercel|vc|tsx|ts-node|node)$/ }
+  if ($n eq 'bun' && @w && $w[0]{v} eq 'x') { $n = 'bunx'; shift @w }
   if ($n =~ /^(?:npx|bunx)$/) { (undef, @w) = opts('+pc', 'package', @w); $n = @w ? name_of(shift @w) : '' }
   elsif ($n =~ /^(?:pnpm|yarn|npm)$/ && @w > 1 && $w[0]{v} =~ /^(?:exec|dlx|x)$/) { (undef, @w) = opts('+', '', @w[1 .. $#w]); $n = @w ? name_of(shift @w) : '' }
   $_->($c, @w) for @{$on{$n} // []};
@@ -406,7 +419,11 @@ on('ssh', sub {
   my @t = @w ? join(' ', map { text_of($_) } @w) : map { $_->{body} } @{$c->{docs} // []}; elsewhere(sub { judge_text($_) for @t });
 });
 on('docker podman docker-compose kubectl', sub {
-  my ($c, @w) = @_; my $f = 'user workdir env env-file detach-keys index container namespace context file project-name project-directory host profile';
+  my ($c, @w) = @_; my $f = 'user workdir env env-file detach-keys index container namespace context file project-name project-directory host profile kubeconfig cluster pod-running-timeout';
+  if (name_of((unwrap(@{$c->{words}}))[0] // $none) eq 'kubectl') { # its flags may stand on both sides of the pod; the command follows "--"
+    my ($exec, $at); for (0 .. $#w) { $exec = 1 if $w[$_]{v} eq 'exec'; if ($w[$_]{v} eq '--') { $at = $_; last } }
+    if ($exec && defined $at) { return elsewhere(sub { judge_words($c, @w[$at + 1 .. $#w]) }) }
+  }
   (undef, @w) = opts('+fpHcnl', $f, @w); (undef, @w) = opts('+fp', $f, @w[1 .. $#w]) if @w && $w[0]{v} =~ /^(?:compose|container)$/;
   return unless @w && $w[0]{v} eq 'exec'; (undef, undef, @w) = opts('+uwecn', $f, @w[1 .. $#w]); shift @w if @w && $w[0]{v} eq '--'; elsewhere(sub { judge_words($c, @w) });
 });
@@ -480,7 +497,7 @@ sub piped {
     my ($o, @s) = search_of($n, $c, @w); my @p = map { $_->{path} } @s; return @p if $o->{files};
     if (grep { $o->{$_} } qw(l files-with-matches)) {
       my @e = vals($o, 'e', 'regexp'); @e = (opts('efmABCdDgtTrjME', $n eq 'rg' ? $rg_long : $grep_long, @w))[1] unless @e; return @p if !@p || !defined $e[0] || vals($o, 'f', 'file');
-      my ($t, $rc) = capture('grep', '-lZ', (map { "-$_" } grep { $o->{$_} } qw(i w x)), $n eq 'rg' || $o->{P} ? '-P' : $n eq 'fgrep' || $o->{F} ? '-F' : $n eq 'egrep' || $o->{E} ? '-E' : (), map({ ('-e', $_->{v}) } @e), '--', @p); return $rc > 1 ? @p : split /\0/, $t;
+      my ($t, $rc) = capture('grep', '-l', '--null', (map { "-$_" } grep { $o->{$_} } qw(i w x)), $n eq 'rg' || $o->{P} ? '-P' : $n eq 'fgrep' || $o->{F} ? '-F' : $n eq 'egrep' || $o->{E} ? '-E' : (), map({ ('-e', $_->{v}) } @e), '--', @p); return $rc > 1 ? @p : split /\0/, $t;
     }
   }
   if ($n =~ /^e?grep$/) {
@@ -498,7 +515,7 @@ on('xargs', sub {
 
 # --- inline code ----------------------------------------------------------------------------
 my %code_flag = (node => qr/^(?:-(?:e|p|pe)$|--(?:eval|print)(?:=|$))/, python => qr/^-[A-Za-z]*c$/, perl => qr/^-[nplawsSi0-7.]*[eE]/, ruby => qr/^-[nplawsi0-7.]*e/, php => qr/^-[rBRE]$/, deno => qr/^eval$/);
-my %code_value = (node => qr/^(?:-r|-C|--require|--import|--env-file|--env-file-if-exists|--loader|--conditions)$/, python => qr/^-[WX]$/, perl => qr/^-I$/, ruby => qr/^-[rI]$/, php => qr/^-[dc]$/, deno => qr/^\0/);
+my %code_value = (node => qr/^(?:-r|-C|--require|--import|--env-file|--env-file-if-exists|--loader|--conditions|-P|-O|--project|--compiler-options|--compilerOptions|--tsconfig)$/, python => qr/^-[WX]$/, perl => qr/^-I$/, ruby => qr/^-[rI]$/, php => qr/^-[dc]$/, deno => qr/^\0/);
 sub interpreter {
   my ($kind, $c, @w) = @_; my ($code, $edit, $script) = (0, 0, 0); my @f;
   while (@w) {
@@ -514,7 +531,7 @@ sub interpreter {
   }
   return if $script && !$code; in_code($_->{hole} // $_->{body}) for @{$c->{docs} // []}; if ($edit) { replaces(@f) } else { reads(@f) }
 }
-on('node nodejs bun', sub { interpreter('node', @_) });
+on('node nodejs bun tsx ts-node ts-node-esm', sub { interpreter('node', @_) });
 on('python python2 python3 py ' . join(' ', map { "python3.$_" } 6 .. 20), sub { interpreter('python', @_) });
 on($_, do { my $n = $_; sub { interpreter($n, @_) } }) for qw(perl ruby php deno);
 
@@ -558,7 +575,7 @@ on('chdir', sub { my ($c, @w) = @_; go($w[-1]) if @w && $shell eq 'cmd' });
   sub inner { my ($o, $close, $of) = @_; $o->{depth}++; $o->list($close, $of); $o->{depth}-- }
   sub list {
     my ($o, $close, $of) = @_; my $c = $o->fresh; $c->{method} = $of if defined $of; my $comma = 0; my $end = -1;
-    my $done = sub { my $pipe = shift; my $w = $c->{words}; splice @$w, 0, 2 while @$w > 1 && $w->[1]{m} =~ /^[-+*\/%]?=$/; shift @$w if @$w && $w->[0]{m} =~ /^(?:return|throw)$/i; push @{$o->{out}}, $c if @$w || @{$c->{redirs}}; $c = $o->fresh($pipe ? $c : 0); $comma = 0 };
+    my $done = sub { my $pipe = shift; my $w = $c->{words}; splice @$w, 0, 2 while @$w > 1 && $w->[1]{m} =~ /^[-+*\/%]?=$/; splice @$w, 0, 2 if @$w > 1 && $w->[1]{m} =~ /^in$/i && @{$w->[0]{holes} // []}; shift @$w if @$w && $w->[0]{m} =~ /^(?:return|throw)$/i; push @{$o->{out}}, $c if @$w || @{$c->{redirs}}; $c = $o->fresh($pipe ? $c : 0); $comma = 0 };
     for ($o->{s}) {
       while (1) {
         if (/\G\z/gc) { die "open $close\n" if $close ne ''; $done->(0); return }
@@ -570,8 +587,11 @@ on('chdir', sub { my ($c, @w) = @_; go($w[-1]) if @w && $shell eq 'cmd' });
         if (/\G,/gc) { $comma = 1; next }
         if (/\G([)}])/gc) { my $x = $1; if ($x eq $close) { $done->(0); return } die "unbalanced\n" }
         if (/\G[\$\@]?\(/gc) {
-          my $w = $c->{words}; my $m = @$w && $end == $-[0] && $w->[-1]{m} =~ /(?:::|\.)(\w+)$/ ? lc $1 : undef; my $keep = pos; $o->inner(')', $m);
-          push @$w, { v => '', m => '', dyn => 1, holes => [0], hsrc => ['$()'] } unless defined $m; next;
+          my $w = $c->{words}; my $m = @$w && $end == $-[0] && $w->[-1]{m} =~ /(?:::|\.)(\w+)$/ ? lc $1 : undef; my $from = @{$o->{out}}; $o->inner(')', $m);
+          my @in = grep { $_->{depth} == $o->{depth} + 1 } @{$o->{out}}[$from .. $#{$o->{out}}]; my $path = @in == 1 && !$in[0]{pipe} && !@{$in[0]{redirs}} ? main::ps_value($in[0]) : undef;
+          if (defined $m) { $w->[-1] = $path if $path; next }
+          $path //= { v => '', m => '', dyn => 1, holes => [0], hsrc => ['$()'] }; /\G(?:\.\w+)+(?![\w(])/gc; # (...).FullName
+          if ($comma && @$w) { push @{$w->[-1]{more}}, $path } else { push @$w, $path } $comma = 0; next;
         }
         if (/\G\@?\{/gc) {
           $o->inner('}'); my $w = $c->{words}; if (@$w && $w->[0]{m} =~ /^(?:if|else|elseif|while|foreach|for|do|try|catch|finally|switch|function|param|begin|process|end)$/i) { $done->(0) } else { push @$w, { v => '', m => '', block => 1 } } next;
@@ -602,6 +622,7 @@ on('chdir', sub { my ($c, @w) = @_; go($w[-1]) if @w && $shell eq 'cmd' });
         elsif (/\G`(.)/gcs) { quoted($w, $1) }
         elsif ($w->{v} eq '' && @{$w->{holes} // []} == 1 && /\G(?==)/gc) { last }
         elsif ($w->{v} eq '' && !$w->{holes} && /\G=/gc) { $w->{v} = $w->{m} = '='; last }
+        elsif (/\G\$PWD\.(?:Path|ProviderPath)\b/gci) { hole($w, '$PWD') }
         elsif (/\G$var/gc) { hole($w, $&) }
         elsif (/\G([^\s;|&(){},<>'"`\$]+|\$|<)/gc) { $w->{v} .= $1; $w->{m} .= $1 }
         else { last }
@@ -610,6 +631,29 @@ on('chdir', sub { my ($c, @w) = @_; go($w[-1]) if @w && $shell eq 'cmd' });
     }
     $w->{glob} = 1 if $w->{m} =~ /[*?\[]/; return $w;
   }
+}
+# ps_value <the command in ( )>: the word for the path it gives, or undef when that
+# is not known: (Join-Path $PWD '.env'), (Resolve-Path .env), ('a' + 'b'), [IO.Path]::Combine(...)
+sub ps_value {
+  my $c = shift; my ($w, @r) = @{$c->{words}} or return undef; my $n = lc $w->{v};
+  if (defined $c->{method}) { return $c->{method} eq 'combine' ? ps_glue('/', $w, @{$w->{more} // []}) : $c->{method} eq 'getfullpath' ? $w : undef }
+  return { v => '', m => '', dyn => 1, q => 1, holes => [0], hsrc => ['$PWD'] } if !@r && $n =~ /^(?:get-location|gl|pwd)$/;
+  if ($n =~ /^(?:join-path|resolve-path|rvpa|convert-path|cvpa|get-item|gi|get-childitem|gci|ls|dir)$/) {
+    my ($o, @f) = ps_args(ps_rec(@r)); my ($p) = (ps_path($o), @f); return undef unless $p; if ($n ne 'join-path') { return $o->{recurse} || $o->{filter} || $o->{include} ? undef : { %$p, q => 1 } }
+    my ($child) = map { $o->{$_} } grep { /^child/ } keys %$o; my ($add) = map { $o->{$_} } grep { /^addit/ } keys %$o;
+    my @part = (ps_path($o), @f); splice @part, 1, 0, $child if $child; return ps_glue('/', @part, $add ? ($add, @{$add->{more} // []}) : ());
+  }
+  return $w if !@r && ($w->{q} || $w->{holes});
+  return ps_glue('', @{$c->{words}}[grep { !($_ % 2) } 0 .. @r]) if !(@r % 2) && @r && !grep { $_ % 2 && $c->{words}[$_]{m} ne '+' } 0 .. @r;
+  return undef;
+}
+sub ps_glue { # one word out of several
+  my ($sep, @w) = @_; my %g = (v => '', m => '', q => 1, holes => [], hsrc => []);
+  for my $w (@w) {
+    if ($g{v} ne '' || @{$g{holes}}) { $g{v} .= $sep; $g{m} .= $sep } my $at = length $g{v};
+    push @{$g{holes}}, map { $_ + $at } @{$w->{holes} // []}; push @{$g{hsrc}}, @{sources($w)}; $g{v} .= $w->{v}; $g{m} .= $w->{m}; $g{glob} ||= $w->{glob};
+  }
+  $g{dyn} = 1 if @{$g{holes}}; $g{more} = $w[-1]{more} if @w && $w[-1]{more} && @w == 2; return \%g;
 }
 sub judge_ps { local $shell = 'ps'; judge_list([map { ps_method($_) ? () : $_ } @{PsReader->new($_[0])->run}]) }
 # ps_method <list in the ( ) of a .NET call>: [IO.File]::ReadAllText('...')
@@ -745,13 +789,14 @@ on('git', sub {
   while (@w) {
     my $w = shift @w; my ($b, @t) = in_shell($w); $b = 1 if grep { index($_, $unknown) >= 0 } @t; my $v = $t[0] // '';
     if ($dashes) { $blind ||= $b; push @files, @t; next } if ($v eq '--') { $dashes = 1; next }
+    if (@t > 1 && grep { /^-/ } @t) { $note //= 'a flag of git is written inside { }'; return } # never handed to git: --output writes a file
     if ($v !~ /^-./s) { $blind ||= $b; push @revs, @t; next }
     if ($v =~ /^(?:-p|-U\d*|--patch.*|--unified.*|--word-diff.*|--color-words.*|--cc|--binary|--check|--remerge-diff)$/s || $v eq '-u' && !$stash_show || $v eq '-c' && $sub ne 'diff') { $patch = 1; $quiet = 0; next unless $v =~ $git_keep }
     elsif ($v =~ /^(?:-s|--no-patch|--quiet)$/) { $quiet = 1; next }
     elsif ($v =~ /^--(?:(?:stat|dirstat)(?:[=,].*)?|numstat|shortstat|name-only|name-status|summary|compact-summary|raw)$/ || $v =~ /^-X/) { $short = 1; next }
     if ($v =~ /^-L(.*)/s) { my $x = $1 ne '' ? $1 : @w ? (in_shell(shift @w))[1] : ''; local $cwd = $dir; reads(mk($1)) if $x =~ /:([^:]+)$/; return }
     my $keep = $v =~ $git_keep || $v eq '-n' || $v =~ /^-[SG]$/ || $stash_show && $v eq '-u'; $cached = 1 if $v =~ /^--(?:cached|staged)$/;
-    my @x = $v; if ($git_value{$v} && @w) { my ($b2, $t) = in_shell(shift @w); push @x, $t; $blind ||= $b2 if $keep }
+    my @x = $v; if ($git_value{$v} && @w) { my ($b2, $t) = in_shell(shift @w); push @x, $t; $blind ||= $b2 if $keep; if ($keep && $t =~ /^-/) { $note //= 'a flag of git has another flag as its value'; return } }
     if ($keep) { $blind ||= $b; push @keep, @x } elsif ($v !~ /^--(?:oneline|graph|no-pager|color|format|pretty|abbrev|decorate|date)/) { $dropped = 1 }
   }
   return if $quiet || !($patch || !$short && $sub =~ /^(?:diff|show)$/);
@@ -794,7 +839,7 @@ sub deletes {
   for (grep { !$dir{$_} } @p) { my $s = secret($_); block('lose', $s) if $s && $s->{exists} } return unless $deep; local @gone = (@gone, @dirs);
   my @in = map { $_->[0] } tree({}, grep { $shell ne 'sh' || !-l $_ } @dirs); block('lose', $_) for secret_in(5, grep { !saved($_) } @in);
 }
-on('rm', sub { my ($c, @w) = @_; return if $shell eq 'cmd'; my ($o, @f) = opts('', '', @w); deletes(scalar(grep { $o->{$_} } qw(r R recursive)), map { paths($_) } @f) });
+on('rm', sub { my ($c, @w) = @_; return if $shell eq 'cmd'; my ($o, @f) = opts('', '', @w); deletes(scalar(grep { /^(?:r|R|rec.*)$/ } keys %$o), map { paths($_) } @f) });
 on('unlink shred', sub { my ($c, @w) = @_; my (undef, @f) = opts('ns', 'iterations size random-source', @w); deletes(0, map { paths($_) } @f) });
 on('del erase rd rmdir', sub {
   my ($c, @w) = @_; return unless $shell eq 'cmd'; my $n = name_of($c->{words}[0] // $none); my ($deep, @f) = 0;
@@ -852,7 +897,8 @@ sub search_of {
 }
 for my $n (qw(grep egrep fgrep rg)) {
   on($n, sub {
-    my ($c, @w) = @_; my ($o, @s) = search_of($n, $c, @w); return if !@s || grep { $o->{$_} } qw(l L c q files files-with-matches files-without-match count count-matches quiet silent);
+    my ($c, @w) = @_; my ($o) = grep_words($n, @w); return if grep { $o->{$_} } qw(l L c q files files-with-matches files-without-match count count-matches quiet silent);
+    (undef, my @s) = search_of($n, $c, @w);
     block('search', $_, 'Leave them out: add ' . each_name($n eq 'rg' ? "-g '!%s'" : "--exclude='%s'", @s) . ' (or print only names with -l)') for @s;
   });
 }
@@ -967,7 +1013,7 @@ $tool{Bash} = $tool{Monitor} = sub { judge_text($_[0]{command} // '') };
 $tool{PowerShell} = sub { judge_ps($_[0]{command} // '') };
 
 sub hook {
-  my $in = json(do { local $/; <STDIN> } // ''); return owner_prompt($in) if ($in->{hook_event_name} // '') eq 'UserPromptSubmit'; my $do = $tool{$in->{tool_name} // ''} or return print 'PASS';
+  time_limit(); my $in = json(do { local $/; <STDIN> } // ''); return owner_prompt($in) if ($in->{hook_event_name} // '') eq 'UserPromptSubmit'; my $do = $tool{$in->{tool_name} // ''} or return print 'PASS';
   $cwd = posix($in->{cwd} || Cwd::getcwd()); $session_cwd = $cwd; $home = posix($home); my $i = $in->{tool_input};
   if (ref $i eq 'HASH') {
     (my $t = $i->{command} // '') =~ s/['"`\\]//g; $about_guard = 1 if $t =~ /env.?guard|lodestar|off\.txt|kh\S{1,12} env/i || $t ne '' && is_state($cwd);
