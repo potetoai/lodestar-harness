@@ -154,8 +154,8 @@ case $tool in
   Read|Edit|Write)
     path=${in#*\"file_path\":}; [ "$path" != "$in" ] || exit 0
     path=${path# }; path=${path#\"}; path=${path%%\"*}
-    [[ $path != *\\ && $path != *\\u* ]] || ask # a quote or another sign in the name
     path=${path//\\\\//}
+    [[ $path != *\\* ]] || ask # a quote or another sign in the name
     short='~[0-9]'
     if [[ $path =~ $names || $path =~ $short ]] || [ -L "$path" ]; then ask; fi
     exit 0 ;;

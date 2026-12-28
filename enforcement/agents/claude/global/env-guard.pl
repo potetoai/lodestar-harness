@@ -778,7 +778,7 @@ on('git', sub {
 });
 
 my $left; # EG3: 1 where the delete guard is on, so deletes are left to it
-sub left_alone { $left //= is_on($ENV{CLAUDE_PROJECT_DIR} ? posix($ENV{CLAUDE_PROJECT_DIR}) : $session_cwd) || is_on($session_cwd) || is_on($cwd) ? 1 : 0 }
+sub left_alone { $left //= is_on($ENV{CLAUDE_PROJECT_DIR} ? posix($ENV{CLAUDE_PROJECT_DIR}) : $session_cwd) || is_on($session_cwd) ? 1 : 0 }
 # saved <full path>: the main worktree has an identical copy, outside the folders in @gone
 our @gone;
 sub saved {
@@ -788,7 +788,7 @@ sub saved {
 }
 # deletes <with folders> <full paths>
 sub deletes {
-  my ($deep, @p) = @_; return if !@p || !$remote && left_alone(); my @dirs = grep { !$remote && index($_, $unknown) < 0 && -d $_ } @p; my %dir = map { $_ => 1 } @dirs;
+  my ($deep, @p) = @_; return if !@p || left_alone(); my @dirs = grep { !$remote && index($_, $unknown) < 0 && -d $_ } @p; my %dir = map { $_ => 1 } @dirs;
   for (grep { !$dir{$_} } @p) { my $s = secret($_); block('lose', $s) if $s && $s->{exists} } return unless $deep; local @gone = (@gone, @dirs);
   my @in = map { $_->[0] } tree({}, grep { $shell ne 'sh' || !-l $_ } @dirs); block('lose', $_) for secret_in(5, grep { !saved($_) } @in);
 }
@@ -819,7 +819,7 @@ on('git', sub {
   my ($t, $rc) = git(real($dir) . '/', 'clean', '-n', (map { $o->{$_} ? "-$_" : () } qw(d x X)), @{$o->{f} // []} > 1 ? '-ff' : (), map({ ('-e', (in_shell($_))[1]) } vals($o, 'e', 'exclude')), '--', map { my ($b, @t) = in_shell($_); @t } @f);
   if ($rc) { $note //= 'git could not say what it would delete' if $rc !~ /^(?:128|129)$/; return }
   my @p = map { my $n = $_; if ($n =~ s/^"(.*)"$/$1/) { $n =~ s/\\([0-7]{3})/chr oct $1/ge; $n =~ s/\\(.)/$1/g } full($n) } $t =~ /^Would remove (.+)$/mg;
-  block('lose', $_, 'To clean the rest, leave them out: add ' . each_name("-e '%s'", $_)) for secret_in(5, (grep { !-d $_ } @p), map { $_->[0] } tree({}, grep { -d $_ } @p));
+  my @s = secret_in(8, (grep { !-d $_ } @p), map { $_->[0] } tree({}, grep { -d $_ } @p)); block('lose', $_, 'To clean the rest, leave them out: add ' . each_name("-e '%s'", @s)) for @s;
 });
 on('git', sub {
   my ($c, @w) = @_; return if $remote; (my $dir, my $sub, @w) = git_words(@w); return unless $sub eq 'grep' && index($dir, $unknown) < 0 && -d $dir;
