@@ -1,0 +1,37 @@
+# Spike branch only, never merged: plans/active/key-keeper.md, step 1.
+name: keeper-spike
+on:
+  push:
+    branches: [spike/key-keeper]
+permissions:
+  contents: read
+jobs:
+  spike:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Keeper, standard agent account, probe
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pw = [guid]::NewGuid().ToString() + 'aA1!'
+          New-LocalUser -Name agent-user -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-545 -Member agent-user
+          ./spike/setup.ps1 -AgentUser agent-user
+
+          # The probe runs from its own folder, as the agent's account.
+          $dir = 'C:\agent-probe'
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item spike\probe.mjs, spike\reparse.ps1 $dir
+          icacls.exe $dir /grant 'agent-user:(OI)(CI)M' | Out-Null
+          $node = Join-Path $env:ProgramFiles 'LodestarKeeperSpike\app\node.exe'
+          Copy-Item $node "$dir\node.exe"
+          $action = New-ScheduledTaskAction -Execute "$dir\node.exe" -Argument "$dir\probe.mjs $dir\report.json" -WorkingDirectory $dir
+          Register-ScheduledTask -TaskName probe -Action $action -User agent-user -Password $pw | Out-Null
+          Start-ScheduledTask probe
+          for ($i = 0; $i -lt 240 -and -not (Test-Path "$dir\report.json"); $i++) { Start-Sleep 1 }
+          "probe result code: $((Get-ScheduledTaskInfo probe).LastTaskResult)"
+          "keeper result code: $((Get-ScheduledTaskInfo LodestarKeeperSpike).LastTaskResult)"
+          [Environment]::OSVersion.VersionString
+          Get-Content "$dir\report.json"
