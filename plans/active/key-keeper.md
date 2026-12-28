@@ -31,23 +31,30 @@ somewhere. Malware on the machine is out of scope.
 
 Revised after the spike (step 1); its results are in section 5.
 
-- KK1. Boundary. The agent's account cannot read, change, rename, own or re-permit the
-  keeper's folder, its parents, its programs, its log or its stored login. The folder
-  stands where only administrators can make one. The inbox is the one place the agent can
-  write; it cannot be deleted, renamed or turned into a link.
-- KK2. Machine check. It fails when the agent's account is in Administrators, the agent's
-  session is elevated, elevation does not ask for another account's password, a
-  saved login for the keeper or an administrator exists, or a task or service with
-  higher rights runs a file the agent can write. The keeper repeats it at each start
-  and before it loads a key; on failure it loads none and tells the owner.
+- KK1. Boundary. The agent's account cannot read, change, own or re-permit the keeper's keys,
+  log, Windows profile, temp folder or stored login, and cannot change, rename or own its
+  folder, the parents or its programs. The folder stands where only administrators can make
+  one. The agent reads only the results folder and writes only the inbox, which it cannot
+  delete, rename or turn into a link. The keeper's account can read its keys and programs
+  but not change them.
+- KK2. Machine check, in three places; what a place cannot see it reports as "not checked",
+  never as passed. (a) The elevated install and update check everything: the agent's account
+  in Administrators, elevation that does not ask for another account's password, a task or
+  service with higher rights that runs a file the agent can write. They refuse on a failure.
+  (b) The keeper checks administrators and elevation settings at each start and before it
+  loads a key; on failure, or when it cannot read them, it loads none and tells the owner.
+  (c) A check in the agent's session reports a saved login for the keeper or an
+  administrator, and an elevated session. The login that Task Scheduler stores is exempt.
 - KK3. Requests. An unknown job or argument is refused before a key is loaded. Each
   argument has a fixed list or a strict format, never passes through a shell, and
   may not begin with `-`. Oversized and malformed requests are refused.
 - KK4. Inputs. The keeper copies files into its own folder, then hashes, asks, and runs only
   that copy. Links and paths outside the allowed project folder are refused.
 - KK5. Programs. A job uses only the keeper's own programs, packages, settings, PATH and
-  working folder. Nothing it loads can be changed by the agent's account. No job uses Docker:
-  access to its engine equals administrator rights.
+  working folder. Nothing it loads can be changed by the agent's account. Each program and
+  package has its version and checksum in the merged commit and is checked after the copy into
+  the keeper's folder; none is taken from PATH, a user's folder or an existing `node_modules`.
+  No job uses Docker: access to its engine equals administrator rights.
 - KK6. SQL never reaches a client that has its own commands (`\!`, `\copy`, `\getenv`).
   A function bundle uses only files under the approved hash; an import that is not
   pinned is refused.
@@ -63,32 +70,43 @@ Revised after the spike (step 1); its results are in section 5.
   changes marked. Names from the agent are escaped and shortened.
 - KK10. A request ends 30 minutes after its message was sent, by the keeper's clock when the
   press arrives. A late press is refused and the owner is told.
-- KK11. Failures. The agent's account cannot end, stop, change or directly start a running
-  job: it may only start a starter, which starts the worker. A write job never starts
-  again by itself; one that was cut off (restart, time limit) is reported as "unknown,
-  check production" at the next start. One write per project at a time, a time limit per
-  job, a cap on waiting requests, and always a final status for the agent. A request made
-  while a job runs is not lost. No network means no.
+- KK11. Failures. The agent's account cannot end, change or directly start a running job: it
+  may only start a starter, which starts the worker. A write is recorded on disk before its
+  first call to production and never starts again by itself. One that was cut off is reported
+  to the owner and the agent as "unknown, check production" by a run that starts by itself
+  after a crash and at boot. A job's time limit counts from its own start, and no other limit
+  ends it sooner. One write per project at a time; read jobs run while a write waits or
+  runs. There is a cap on waiting requests, no accepted request is lost, and each gets a final
+  status. No network means no.
 - KK12. Secrets (database password, connection URL, provider token, keys fetched during a job,
   bot token) appear in no result, log, message or left temp file: plain, URL-encoded,
   base64, or JSON-escaped, also when the job fails. Jobs return named fields, not raw output.
 - KK13. Install. Installing or updating takes only a reviewed, merged commit, shows its hash, and
-  no elevated step runs a file from a folder the agent can write. It refuses when a folder,
-  account or task of that name exists that it did not make. The keeper account's password is
-  random, never shown and never on a command line. Uninstall removes the account, its right,
-  the tasks and the folder, and asks before it deletes keys.
-- KK14. Entering keys. The owner types them into a hidden prompt that runs as the keeper: new
-  keys from the provider, never the old ones, never through a file, argument or chat.
+  no elevated step runs or copies a file that the agent could change after it was checked. It
+  refuses when a folder, account or task of that name exists that it did not make. The keeper
+  account's password is random, never shown and never on a command line. Update and uninstall
+  refuse while a write runs, end waiting requests with a final status, and take no new ones
+  until done. Uninstall removes the account, its profile, its right, the tasks and the
+  folder, and asks before it deletes keys.
+- KK14. Entering keys. The owner types them into the hidden prompt of an installed program in
+  the keeper's folder, started with administrator rights, that writes straight into the key
+  store: new keys from the provider, never the old ones, never through another file, an
+  argument or chat.
 - KK15. After the switch a check from the agent's account finds no working production key in the
   known places (`.env` copies, worktrees, CLI logins, shell history), and names the places it
   looked. Local development and staging still work.
-- KK16. Cost. No process of the keeper runs while no request is open. A job starts within 2
-  seconds of the request on an idle machine (15 for the first after install), and the
-  keeper itself stays under 100 MB while it runs or waits.
-- KK17. Proof. A probe with a made-up key, run as a standard user, covers KK1, KK4, KK5, KK11
-  and KK16 on a Windows CI runner in each PR that changes the keeper. The same probe runs once
-  on the owner's machine after the install, with KK2 and KK8; its output, without names of
-  accounts or projects, goes into the plan. CI covers the rest with a fake Telegram server.
+- KK16. Cost. No process of the keeper runs while no request is open and no cut-off write is
+  unreported. On an idle machine a read job starts, and the message of a write is sent, within
+  10 seconds of the request with the check of KK2 (b) included (measured 0.3 to 5; the first
+  after install or boot: 30, measured 10). The keeper itself stays under 100 MB (measured 36).
+- KK17. Proof. With a made-up key, on a Windows CI runner, in each PR that changes the keeper:
+  a probe run as a standard user covers KK1, KK4, KK5, KK11, KK14 and KK16; each failure of KK2
+  that can be made there is made, and no key is loaded; a fake Telegram server covers KK8 (wrong
+  user, second press, changed hash), KK9 and KK10. The probe is red when an attempt succeeds,
+  did not run, or failed for another reason than denied access, and each kind of attack
+  succeeds on an unprotected copy. On the owner's machine the probe and a real press run after
+  the install and before the first real key; after each update a check that only reads rights
+  runs. Its output, without names of accounts or projects, goes into the plan.
 
 The jobs of a project, each marked "reads" or "asks", stand in that project's own
 plan, with its own approval.
@@ -99,7 +117,7 @@ plan, with its own approval.
    Docker from another account, the cost. Done: section 5.
 2. Critic on the final criteria, the owner's approval.
 3. Tests, build, security review, PR.
-4. Owner, at the machine: standard account for daily work, new keys into the keeper.
+4. Owner, at the machine: standard account for daily work, install, probe, new keys into the keeper.
 5. The project moves its jobs, read jobs first. Then the old keys are revoked.
 
 ## 4. Open points
@@ -122,10 +140,13 @@ and a standard user as the agent; the owner's machine was not needed.
   it that the agent cannot delete prevents that. KK1.
 - A user who may start a task may also end it (done). A starter task that starts a worker task
   prevents that; the worker then finished its job. KK11.
+- From the keeper's account the administrators, the elevation settings and all 687 services are
+  visible, but only 195 of 295 tasks: a full check needs elevation. The first two take 80 ms,
+  tasks and services 1.4 s. KK2.
 - Registering a task with a password does not give the right "log on as a batch job": the
   install must set it, or nothing starts.
-- A request during a run was queued and answered. Time from request to answer: 0.33 s, the first
-  one 10 s (Windows makes the profile). Memory 36 MB; no process while idle.
+- A request during a run was queued and answered. Time from request to answer: mostly 0.3 s, in
+  one run up to 5 s, the first one 10 s (Windows makes the profile). Memory 36 MB; no process while idle.
 
 ## Criteria review
 
@@ -141,6 +162,19 @@ and a standard user as the agent; the owner's machine was not needed.
 - MAJOR: approval not bound to content, unclear end, no failure behaviour. Fixed: KK8 to KK11.
 - MAJOR: "hold no key" not testable; other ways to production; drift; arguments; personal data; entering keys; no proof on Windows. Fixed: KK12, KK15, KK2, KK3, KK7, KK14, KK17.
 - MINOR: idle cost, log place, job list. Fixed: KK16, KK1, the line under the criteria.
+- Run 2 (narrowed, 2026-12-28): not read: `spike/rights.ps1`, the CI log, `env-guard.md`, consuming projects, provider and Microsoft docs.
+- BLOCKER: a prompt that runs as the keeper cannot exist with a random password and read-only keys. Fixed: KK14, KK1.
+- BLOCKER: the keeper cannot see saved logins of others or all tasks; its own stored login always exists. Fixed after a measurement: KK2.
+- MAJOR: failing cases of the machine check never shown; proof of KK8 unclear. Fixed: KK17.
+- MAJOR: the probe did not say when it fails and took any error for a denial. Fixed: KK17.
+- MAJOR: the probe on the owner's machine could run after real keys are in, and only once. Fixed: KK17, step 4.
+- MAJOR: an elevated copy of a program from PATH. Fixed: KK5, KK13.
+- MAJOR: the task limit could cut off an approved write. Fixed: KK11.
+- MAJOR: a cut-off write was reported only at the next request. Fixed: KK11, KK16.
+- MAJOR: read jobs waited behind a write that waits for approval. Fixed: KK11.
+- MAJOR: update and uninstall during a write. Fixed: KK13.
+- MAJOR: the start time was measured without the machine check. Fixed after a measurement: KK16.
+- MINOR: results folder, profile and temp folder not named. Fixed: KK1, KK13.
 
 ## Decision log
 
