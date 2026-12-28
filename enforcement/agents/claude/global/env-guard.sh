@@ -77,7 +77,8 @@ case $tool in
     path=${path# }; path=${path#\"}; path=${path%%\"*}
     [[ $path != *\\ && $path != *\\u* ]] || ask # a quote or another sign in the name
     path=${path//\\\\//}
-    if [[ $path =~ $names || $path =~ ~[0-9] ]] || [ -L "$path" ]; then ask; fi
+    short='~[0-9]'
+    if [[ $path =~ $names || $path =~ $short ]] || [ -L "$path" ]; then ask; fi
     exit 0 ;;
   Grep)
     [[ $in =~ \"output_mode\":\ ?\"content\" ]] || exit 0
@@ -87,18 +88,20 @@ case $tool in
 esac
 
 [ ${#in} -le 102400 ] || ask # what follows is slow on a large call
-plain "${in#*\"tool_input\"}"
+body=${in#*\"tool_input\"}; body=${body#*\{}
+plain "$body"
 [[ $text =~ $names ]] && ask
 word='(^|[^a-z0-9_.-])'
-[[ $text =~ lodestar|env-guard ]] && ask
-[[ $text =~ ${word}(rg|xargs)[[:space:]]|grep.*[[:space:]](-[a-z]*r|--(recursive|deref|no-index|untracked))|findstr.*/s|-exec|-recurse ]] && ask
-[[ $text =~ ${word}git[[:space:]].*(diff|show|log|stash|clean|worktree)|compose.*(config|convert) ]] && ask
-[[ $text =~ ${word}(rm|rmdir|rd|del|erase|ri|remove-item)[[:space:]].*[[:space:]][-/][a-z]*[rs]|-delete ]] && ask
+closer="lodestar|env-guard|vercel.*pull|${word}(rg|xargs)[[:space:]]|grep.*[[:space:]](-[a-z]*r|--(recursive|deref|no-index|untracked))|findstr.*/s|-exec|-recurse"
+closer="$closer|${word}git[[:space:]].*(diff|show|log|stash|clean|worktree)|compose.*(config|convert)"
+closer="$closer|${word}(rm|rmdir|rd|del|erase|ri|remove-item)[[:space:]].*[[:space:]][-/][a-z]*[rs]|-delete"
+[[ $text =~ $closer ]] && ask
 reader="${word}(cat|tac|nl|bat|less|more|head|tail|[ef]?grep|findstr|sed|g?awk|cut|sort|diff|strings|base64|xxd|od|hexdump|jq|yq|cp|mv|tee|truncate|curl|scp|get-content|gc|type|select-string|sls|copy-item|move-item|copy|move|cpi|mi|set-content|add-content|clear-content|out-file|sc|ac|clc)[[:space:]]|[<>]"
 [[ $text =~ $reader ]] || exit 0
 [[ $text == *[*?{[]* ]] && ask
 # A link with a harmless name may lead to a secret file.
 [ ${#text} -le 8000 ] || ask
+text=${body//\\\\//}; text=${text//\\[nrt]/ }; text=${text//[\\\"\'\`<>()]/ }
 set -f
 base= last=
 for w in $text; do

@@ -305,7 +305,7 @@ for my $n (qw(grep egrep fgrep rg)) {
 }
 on('findstr', sub {
   my ($c, @w) = @_; my ($has, @f) = 0;
-  for (@w) { if ($_->{v} =~ m{^//?([a-z]+)(:?)}i) { $has = 1 if $2 && lc $1 =~ /^[cg]$/; reads(cut($_, length $&)) if $2 && lc $1 eq 'g' } else { push @f, $_ } }
+  for (@w) { if ($_->{v} =~ m{^//?([a-z]+)(:?)}i) { my ($f, $len) = (lc $1, length $&); if ($2 && $f =~ /^[cg]$/) { $has = 1; reads(cut($_, $len)) if $f eq 'g' } } else { push @f, $_ } }
   shift @f unless $has; reads(@f);
 });
 on('sed gsed', sub {
@@ -432,9 +432,10 @@ sub find_words {
   $r->{run} = \@run; my $gone = $remote || grep { index($_, $unknown) >= 0 || !there($_) } @roots;
   if (!$cannot && !$gone) {
     @expr = (@expr ? ('(', @expr, ')') : (), '-print0') unless @run || $print || $r->{delete};
-    my ($o) = capture('find', @lead, @roots, '(', '-name', 'node_modules', '-o', '-name', '.git', '-o', '-name', '.venv', ')', '-prune', '-o', '(', @expr, ')');
-    $r->{hits} = [split /\0/, $o];
-  } else { $r->{hits} = [map { my $n = $_; $n = could($n) if $n =~ /[*?\[]/; $n =~ s{.*/}{}s; $n eq '' ? () : "$roots[0]/$n" } @names] }
+    my ($o, $rc) = capture('find', @lead, @roots, '(', '-name', 'node_modules', '-o', '-name', '.git', '-o', '-name', '.venv', ')', '-prune', '-o', '(', @expr, ')');
+    $r->{hits} = [split /\0/, $o]; $gone = 1 if $rc && $o eq ''; # find failed
+  }
+  if ($cannot || $gone) { $r->{hits} = [map { my $n = $_; $n = could($n) if $n =~ /[*?\[]/; $n =~ s{.*/}{}s; $n eq '' ? () : "$roots[0]/$n" } @names] }
   return $r;
 }
 # hand_on <command> <paths> <words> <place>: judge the words with each secret path in the place, or after them
@@ -610,7 +611,7 @@ sub ps_args {
 sub ps_path { my $o = shift; grep { $_ } @$o{qw(path literalpath lp pspath filepath)} }
 sub ps_piped { # the files a pipe hands on: '.env' | gc, Get-ChildItem .env | gc
   my $c = $_[0]{pipe}; return () unless ref $c && @{$c->{words}}; my ($w, @r) = @{$c->{words}};
-  return $w if $w->{q}; return () unless lc $w->{v} =~ /^(?:get-childitem|gci|ls|dir|get-item|gi|resolve-path)$/; my ($o, @f) = ps_args(@r); my @p = (ps_path($o), @f);
+  return $w if $w->{q}; return () unless $w->{v} =~ /^(?:get-childitem|gci|ls|dir|get-item|gi|resolve-path)$/i; my ($o, @f) = ps_args(@r); my @p = (ps_path($o), @f);
   my ($n) = grep { $_ } @$o{qw(filter include)}; if ($n) { my ($d) = @p; return $d ? { %$n, v => "$d->{v}/$n->{v}", m => "$d->{m}/$n->{m}", glob => 1 } : $n } return @p;
 }
 ps_on('get-content gc type cat format-hex fhx', sub { my ($c, @w) = @_; my ($o, @f) = ps_args(@w); @f = (ps_path($o), @f); reads(@f ? @f : ps_piped($c)) });
