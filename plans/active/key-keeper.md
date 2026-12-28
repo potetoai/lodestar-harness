@@ -3,7 +3,7 @@
 Lodestar route: COMPLEX risk=high
 
 High risk: credentials and production access. Tests-first, security review.
-Status: spike done; the criteria wait for the critic and the owner.
+Status: spike done; the criteria and the findings of critic run 3 wait for the owner.
 The guard on `.env` files is its own plan: `env-guard.md`.
 
 ## 1. Why this plan
@@ -175,6 +175,19 @@ and a standard user as the agent; the owner's machine was not needed.
 - MAJOR: update and uninstall during a write. Fixed: KK13.
 - MAJOR: the start time was measured without the machine check. Fixed after a measurement: KK16.
 - MINOR: results folder, profile and temp folder not named. Fixed: KK1, KK13.
+- Run 3 (narrowed, 2026-12-28): not read: the CI log, `env-guard.md`, consuming projects, the owner's machine, provider docs.
+- BLOCKER: on a failed check the keeper loads no key, yet must tell the owner, which needs the bot token (KK2, KK11, KK12). Fix: no production key; the bot token alone, only for a fixed warning or the cut-off report; the agent gets the status too. Left to the owner (run limit).
+- BLOCKER: some right refusals are not "access denied" (folder not empty, the keeper's own refusal) and would turn the probe red (KK17). Fix: each attempt names its expected refusal; anything else is red. Left to the owner (run limit).
+- MAJOR: KK3, KK6, KK7, KK12, KK13 lost their proof (KK17). Fix: CI tests cover them too, with a failing job whose output holds the made-up key in each encoding, and update and uninstall during a write. Left to the owner (run limit).
+- MAJOR: a standard user cannot prove what KK11 says of writes. Fix: an elevated CI step kills the worker before, during and after a made-up write: it runs at most once, the report comes by itself, a second write waits, a read job runs; the boot start by its trigger in CI and one restart on the owner's machine. Try the start after a crash first in step 3. Left to the owner (run limit).
+- MAJOR: KK2 (c) says neither when it runs nor what follows. Fix: at each session start and before each request; on a failure no request is sent and the owner is told in the session; KK17 names the expected result per place. Left to the owner (run limit).
+- MINOR: a write that hits its own time limit, and its child processes. Fix: reported as unknown at once, children ended before the next write (KK11). Left to the owner (run limit).
+- MINOR: an old record could block an update; what an update keeps. Fix: a cut-off write is reported and then no longer blocks; keys and records stay; a failed update leaves the old version or the keeper off, and says which (KK13). Left to the owner (run limit).
+- MINOR: programs of others on the machine may fail KK2 (a) with no way on. Fix: name each item and its fix; "not checked" refuses in (a); list them read-only on the owner's machine before the build ends. Left to the owner (run limit).
+- MINOR: services are not checked again after the install. Fix: also in the boot run (KK2). Left to the owner (run limit).
+- MINOR: the boot run itself is a process (KK16). Fix: allow one short run at boot; measure boot and message times. Left to the owner (run limit).
+- MINOR: entering a key needs an elevated proof (KK14, KK17). Fix: a CI step enters a made-up key and finds it only in the store. Left to the owner (run limit).
+- Reviewed criteria: fdfb8944b09d9d824b66164dccac2a223a71c575
 
 ## Decision log
 
@@ -191,3 +204,4 @@ and a standard user as the agent; the owner's machine was not needed.
 |---|---|
 | 2026-12-28 | Draft, critic run 1, criteria rewritten. |
 | 2026-12-28 | Step 1 (spike) done on a CI runner; KK1, KK5, KK11, KK13, KK16, KK17 revised. |
+| 2026-12-28 | Critic runs 2 and 3; the findings of run 3 wait for the owner. |
