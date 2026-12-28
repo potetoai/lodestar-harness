@@ -137,6 +137,21 @@ servers, a file the owner attaches with `@`, Codex.
 - MAJOR: `source` blocked without a replacement; keys used to sign in. Fixed: EG5, EG2.
 - MAJOR: wrappers and more readers missing. Fixed: EG2.
 - MINOR: search wording, helpers and `rm`, quiet compose forms, "empty", `copy` direction, the switch lines, more names, public certificates, docs step. Fixed: EG4, EG5, EG6, EG7, EG9, EG11, section 2, step 2.
+- Run 3 (full, 2026-12-28): not read: delete-guard.pl, the tests, lodestar-lib.sh, consuming projects; nothing run or timed.
+- BLOCKER: EG5 lets `rm` pass, but the delete guard acts only where it is on; elsewhere `rm .env` and `git clean -fdx` destroy the keys. Fix: block these where it is off. Left to the owner (run limit).
+- MAJOR: "tracked is public" (section 2) contradicts EG15 and is wrong for local changes. Fix: public only when not on EG15's fail list and equal to the committed file. Left to the owner (run limit).
+- MAJOR: EG3 `>>` joins the last value when the file has no line break at its end; PowerShell 5.1 adds UTF-16. Fix: pass only when the file is empty or ends in a line break; block PowerShell `>>`. Left to the owner (run limit).
+- MAJOR: EG3 misses `Copy-Item`, `Move-Item`, `copy` and `move` as targets. Fix: add them. Left to the owner (run limit).
+- MAJOR: EG7 `names` prints part of a two-line base64 value. Fix: a line of letters and digits, with a lower-case letter, that ends in `=` or `==` and nothing after it is no assignment. Left to the owner (run limit).
+- MAJOR: EG2, EG5: `.data.key` and `c.env.DB` look like files. Fix: in `jq`, `awk`, `sed` programs and inline code only a file argument or a quoted path counts. Left to the owner (run limit).
+- MAJOR: EG5: `source` with shell tracing prints every value. Fix: `set -x`, `set -v`, `bash -x`, `sh -x` block it. Left to the owner (run limit).
+- MAJOR: EG6 misses `env_file:` and a compose file elsewhere. Fix: use the compose file's folder; block when it has `env_file:` or that cannot be decided. Left to the owner (run limit).
+- MAJOR: EG11 does not say whose switch counts across repositories. Fix: that of the repository that holds the file; a file in none is always guarded. Left to the owner (run limit).
+- MINOR: EG8 `add`: a name after an odd line counts as there; an invalid name and a UTF-16 file are refused. Left to the owner (run limit).
+- MINOR: EG12 also blocks the value-printing forms of `docker compose config`. Left to the owner (run limit).
+- MINOR: EG3, EG5: `cp -n` passes. Left to the owner (run limit).
+- MINOR: the answers to run 1 use the numbers of the EG1 to EG12 version. Fixed: noted here.
+- Reviewed criteria: 228c4f996c3cb0cb3e849991e1444188f61d3068
 
 ## Decision log
 
@@ -148,4 +163,4 @@ servers, a file the owner attaches with `@`, Codex.
 
 | Date | Step |
 |---|---|
-| 2026-12-28 | Draft, critic runs 1 and 2, criteria rewritten after each. |
+| 2026-12-28 | Draft, critic runs 1 to 3; the findings of run 3 wait for the owner. |
