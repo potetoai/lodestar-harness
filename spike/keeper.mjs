@@ -33,6 +33,22 @@ const jobs = {
     docker: await connect({ path: '\\\\.\\pipe\\docker_engine' }),
     rssMB: Math.round(process.memoryUsage().rss / 1e6),
   }),
+  // KK2: what can a standard account see of the machine, and how long does it take?
+  check: async () => {
+    const out = {}
+    const see = (name, exe, args, pick) => {
+      const start = Date.now()
+      out[name] = attempt(() => pick(execFileSync(exe, args, { encoding: 'utf8', maxBuffer: 5e7, stdio: ['ignore', 'pipe', 'ignore'] })))
+      out[`${name} ms`] = Date.now() - start
+    }
+    const uac = 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System'
+    see('admins', 'net.exe', ['localgroup', 'Administrators'], t => t.split(/\r?\n/).filter(Boolean).length)
+    see('uac', 'reg.exe', ['query', uac], t => t.match(/(EnableLUA|ConsentPrompt\w+)\s+REG_DWORD\s+\S+/g))
+    see('tasks', 'schtasks.exe', ['/query', '/fo', 'csv', '/nh'], t => t.split(/\r?\n/).filter(Boolean).length)
+    see('services', 'reg.exe', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Services', '/s', '/v', 'ImagePath'], t => (t.match(/ImagePath/g) ?? []).length)
+    see('saved logins', 'cmdkey.exe', ['/list'], t => t.trim().slice(0, 80))
+    return out
+  },
   sleep: async id => {
     answer(`${id}-started`, { pid: process.pid })
     await new Promise(r => setTimeout(r, 4000))

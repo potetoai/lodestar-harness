@@ -65,6 +65,13 @@ for (let i = 0; i < 5; i++) {
   if (!i) Object.assign(report.info, { run: started, about: got })
   sleep(500)
 }
+{
+  const start = Date.now()
+  ask('check', 'check')
+  run('schtasks.exe', '/run', '/tn', 'LodestarKeeperSpikeStart')
+  report.info.check = waitFor('check', 40000)
+  report.info['check ms'] = Date.now() - start
+}
 ask('unknown', 'toString')
 tryIt(() => run('schtasks.exe', '/run', '/tn', 'LodestarKeeperSpikeStart'))
 report.info['unknown job'] = waitFor('unknown')
