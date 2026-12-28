@@ -141,8 +141,15 @@ codex_trust() {
     { echo "unverified: unreadable hooks/list answer"; return 1; }
   [ -z "$bad" ] || { echo "${bad//$'\n'/; }"; return 1; }
 }
+# Tracked environment files by name (letter case does not count). The first list
+# always holds keys; the others may be public settings, so they only warn.
+tracked_files() { git ls-files -z 2>/dev/null | tr '\0' '\n' | grep -viE '\.(example|sample|template)$'; }
+key_env='(^|/)(\.env((\.[^/]+)?\.local)?|\.dev\.vars(\.[^/]+)?)$'
+other_env_files() {
+  tracked_files | grep -iE '(^|/)(\.env\.[^/]+|[^/]+\.env|\.envrc)$' | grep -viE -e "$key_env" -e '(^|/)(node_modules|\.venv)/'
+}
 env_ok() {
-  git ls-files 2>/dev/null | grep -qE '(^|/)\.env$' && return 1
+  [ -z "$(tracked_files | grep -iE "$key_env")" ] || return 1
   # Every .env (root or a part such as backend/) needs a .env.example next to it.
   # -prune: do not walk node_modules at all (3.5 s of a 4 s run in a real app).
   local f
@@ -222,7 +229,9 @@ check A4b ".codex/hooks.json registers the hooks (Codex)" fail has_codex_hooks
 check A4d "git pre-push hook runs .claude/hooks/pre-push.sh (else run bootstrap.sh --upgrade)" fail git_pre_push
 check A5  ".github/workflows/ci.yml exists"              fail test -f .github/workflows/ci.yml
 check A6a ".gitignore exists"                            fail test -f .gitignore
-check A6b "no committed .env; .env.example if .env used" fail env_ok
+check A6b "no committed .env, .env.local, .env.<name>.local or .dev.vars; .env.example if .env used" fail env_ok
+others=$(other_env_files | tr '\n' ' ')
+check A6c "no other committed environment file (fine when it holds only public settings)${others:+: $others}" warn test -z "$others"
 check A7  "CI runs a secret scan (gitleaks)"             fail grep -q gitleaks .github/workflows/ci.yml
 check A7b "CI runs the PR checks (ci-checks.sh)"          fail grep -q ci-checks .github/workflows/ci.yml
 check A8  ".ai/ invariants, feedback-log, tech-debt, plans/active/, plans/completed.md" fail ai_files
