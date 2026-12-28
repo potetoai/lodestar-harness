@@ -206,3 +206,4 @@ servers, a file the owner attaches with `@`, Codex.
 |---|---|
 | 2026-12-28 | Four critic runs; the owner approved the criteria with all fixes, which are in. |
 | 2026-12-28 | Failing tests written (`enforcement/test-env-guard.sh`, second half in `-2.sh`); nothing built yet. |
+| 2026-12-28 | Built; all test parts green on Windows, EG14 met. Security review: 3 MAJOR and 10 MINOR fixed with checks in `enforcement/test-env-guard-3.sh`, the rest is in `.ai/tech-debt.md`. PR #294. |
