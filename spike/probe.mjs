@@ -59,28 +59,31 @@ report.info.ms = []
 for (let i = 0; i < 5; i++) {
   const start = Date.now()
   ask(`about-${i}`, 'about')
-  const started = tryIt(() => task('/run'))
+  const started = tryIt(() => run('schtasks.exe', '/run', '/tn', 'LodestarKeeperSpikeStart'))
   const got = waitFor(`about-${i}`)
   report.info.ms.push(Date.now() - start)
   if (!i) Object.assign(report.info, { run: started, about: got })
   sleep(500)
 }
 ask('unknown', 'toString')
-tryIt(() => task('/run'))
+tryIt(() => run('schtasks.exe', '/run', '/tn', 'LodestarKeeperSpikeStart'))
 report.info['unknown job'] = waitFor('unknown')
 
 // A second request while one runs; then what an agent can do to a running keeper.
 ask('long', 'sleep')
-tryIt(() => task('/run'))
+tryIt(() => run('schtasks.exe', '/run', '/tn', 'LodestarKeeperSpikeStart'))
 const { pid } = waitFor('long-started')
 no('kill keeper process', () => process.kill(pid))
 ask('second', 'about')
-report.info['run while running'] = tryIt(() => task('/run'))
+report.info['run while running'] = tryIt(() => run('schtasks.exe', '/run', '/tn', 'LodestarKeeperSpikeStart'))
 report.info['second answered'] = typeof waitFor('second') === 'object'
 ask('cut', 'sleep')
-tryIt(() => task('/run'))
+tryIt(() => run('schtasks.exe', '/run', '/tn', 'LodestarKeeperSpikeStart'))
 waitFor('cut-started')
-report.info['end a running job'] = tryIt(() => task('/end'))
+no('end a running job', () => task('/end'))
+no('start the worker directly', () => task('/run'))
+no('change starter', () => run('schtasks.exe', '/change', '/disable', '/tn', 'LodestarKeeperSpikeStart'))
+report.info['end the starter'] = tryIt(() => run('schtasks.exe', '/end', '/tn', 'LodestarKeeperSpikeStart'))
 report.info['answer after end'] = waitFor('cut', 8000)
 
 fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2))

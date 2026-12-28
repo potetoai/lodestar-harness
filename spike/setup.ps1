@@ -57,6 +57,13 @@ $action = $task.Actions.Create(0)
 $action.Path = "$root\app\node.exe"
 $action.Arguments = "`"$root\app\keeper.mjs`""
 $action.WorkingDirectory = "$root\app"
+# The worker: only the keeper may start it, so the agent cannot end a running job.
+$sddl = "O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;$keeperSid)"
+$folder = $service.GetFolder('\')
+$folder.RegisterTaskDefinition('LodestarKeeperSpike', $task, 2, $keeper, $password, 1, $sddl) | Out-Null
+# The starter: the agent may start it; all it does is start the worker.
+$action.Path = "$env:SystemRoot\System32\schtasks.exe"
+$action.Arguments = '/run /tn LodestarKeeperSpike'
 $sddl = "O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;$agentSid)"
-$service.GetFolder('\').RegisterTaskDefinition('LodestarKeeperSpike', $task, 2, $keeper, $password, 1, $sddl) | Out-Null
-"made: $keeper, $root, task LodestarKeeperSpike"
+$folder.RegisterTaskDefinition('LodestarKeeperSpikeStart', $task, 2, $keeper, $password, 1, $sddl) | Out-Null
+"made: $keeper, $root, tasks LodestarKeeperSpike and LodestarKeeperSpikeStart"
