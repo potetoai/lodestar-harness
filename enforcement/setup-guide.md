@@ -214,7 +214,7 @@ clears only when the agent wrote a new handoff, says
 that work is left and nothing waits on you (an answer to your question counts
 as waiting), and your input box is empty.
 Otherwise it does nothing and you type `/clear` as before; `status` shows the
-last outcome. It only ever types `/clear` and `continue`. `on` also installs the
+last outcome (in an Orca terminal, that terminal's own). It only ever types `/clear` and `continue`. `on` also installs the
 hooks and turns off Claude Code's grey prompt suggestions (Orca cannot tell
 them from typed text); `off` turns the suggestions back on.
 

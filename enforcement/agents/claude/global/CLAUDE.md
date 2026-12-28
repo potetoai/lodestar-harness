@@ -32,8 +32,9 @@ source: edits there apply to every project).
    session reads it first. Then go on with the goal in the same session;
    with auto-clear on (`~/.lodestar/auto-clear` exists, Orca terminal), a done
    task (a step of the goal, with or without a PR) ends the session instead:
-   write the handoff and end your message with the last line
-   `Lodestar: auto-clear`, alone, and the session clears itself and goes on.
+   write the handoff (it counts for 30 minutes) and end your message with the
+   last line `Lodestar: auto-clear`, alone, and the session clears itself and
+   goes on.
    Leave that line out when a question or approval is open, when the turn
    answers the owner, or when no goal work is left.
    Ask the owner to type `/clear`, then "continue" (it works from the phone

@@ -278,9 +278,11 @@ Every rule:
   terminal, and `continue` once the session really started again. It types
   only these two fixed texts, never text from a file or message: typed text
   counts as the owner's words. It waits until every Stop hook is done (at most
-  15 minutes). One clear per session. Text in the input box, a
-  new turn, another session in the terminal, an unreadable screen or any doubt:
-  it does nothing.
+  15 minutes). One clear per session. When the message ends with the marker but
+  the handoff is missing or too old, the Stop hook sends the agent back once to
+  write it; if it is still too old, the owner sees a line that asks for
+  `/clear`. Text in the input box, a new turn, another session in the terminal,
+  an unreadable screen or any doubt: it does nothing.
 - The same hook speaks once after `merge-pr.sh` merges a PR (it leaves a
   marker; command text counts for nothing): write the handoff, then go on with
   the approved goal in the same session, or with auto-clear on end the session
