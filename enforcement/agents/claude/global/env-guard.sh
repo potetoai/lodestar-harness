@@ -26,6 +26,14 @@ note() { echo "Lodestar env guard: $1, so this call was NOT checked." >&2; exit 
 # decides who looks closer.
 names='\.(env|envrc|dev\.vars|pgpass|git-credentials|netrc|key|p8|p12|pfx|jks|keystore|pem)([^a-z0-9_]|$)|id_(rsa|dsa|ecdsa|ed25519)|credentials|service-account|env~[0-9]'
 
+# What sends a call to the full check, and what the fallback looks at.
+word='(^|[^a-z0-9_.-])'
+closer="lodestar|env-guard|vercel.*pull|${word}(rg|xargs)[[:space:]]|grep.*[[:space:]](-[a-z]*r|--(recursive|deref|no-index|untracked))|findstr.*/s|-exec|recurse"
+closer="$closer|${word}git[[:space:]].*(diff|show|log|stash|clean|worktree)|compose.*(config|convert)"
+closer="$closer|${word}(rm|rmdir|rd|del|erase|ri|remove-item)[[:space:]].*[[:space:]][-/][a-z]*[rs]|-delete"
+closer="$closer|${word}(get-childitem|gci|ls|dir)([[:space:]].*)?[|].*${word}(select-string|sls|get-content|gc|cat|type|copy-item|cpi|cp|move-item|mi|mv|remove-item|ri|rm|del)"
+reader="${word}(cat|tac|nl|bat|less|more|head|tail|[ef]?grep|rg|findstr|sed|g?awk|cut|sort|diff|strings|base64|xxd|od|hexdump|jq|yq|cp|mv|tee|truncate|curl|scp|get-content|gc|type|select-string|sls|copy-item|move-item|copy|move|cpi|mi|set-content|add-content|clear-content|out-file|sc|ac|clc|rm|unlink|shred|del|erase|ri|remove-item|source|\.)[[:space:]]|[<>]"
+
 # plain <JSON text>: sets text, without quotes, escapes and the expressions
 # process.env and import.meta.env; twice, with \ as / and with \ left out.
 plain() {
@@ -38,11 +46,82 @@ plain() {
   done
 }
 
+# deletes_left: is the delete guard on for the session's project or the current
+# folder (EG3)? Read by hand, since git and perl may be what fails. An entry
+# "git <folder>" is the common git folder, "dir <folder>" a folder without one.
+deletes_left() {
+  local list=${LODESTAR_INBOX:-$HOME/.lodestar}/delete-guard/on.txt dir top git line x at=pwd
+  [ -s "$list" ] || return 1
+  pwd -W >/dev/null 2>&1 && at='pwd -W' # Windows: C:/... as in the list
+  for dir in "${CLAUDE_PROJECT_DIR:-.}" .; do
+    dir=$(cd -P -- "$dir" 2>/dev/null && $at) || continue
+    top=$dir git=
+    while [ -n "$top" ] && [ ! -e "$top/.git" ]; do [[ $top == */* ]] || { top=; break; }; top=${top%/*}; done
+    if [ -d "$top/.git" ]; then git=$top/.git
+    elif [ -f "$top/.git" ]; then
+      IFS= read -r x < "$top/.git" || :
+      x=${x%$'\r'}; x=${x#gitdir: }; case $x in /*|?:*) ;; *) x=$top/$x ;; esac
+      git=${x%/worktrees/*}
+    fi
+    [ -z "$git" ] || git=$(cd -P -- "$git" 2>/dev/null && $at)
+    while IFS= read -r line || [ -n "$line" ]; do
+      line=${line%$'\r'}
+      case $line in
+        'git '?*) [[ -z $git || ${line#git } != "$git" ]] || return 0 ;;
+        'dir '?*) [[ $dir/ != "${line#dir }"/* ]] || return 0 ;;
+      esac
+    done < "$list"
+  done
+  return 1
+}
+
+# risky <text>: sets why when a part of the command is one that must not run
+# unchecked (EG12). The parts are cut at line breaks and ; | & ( ).
+risky() {
+  local all=${1#*\"command\":} part off=
+  all=${all//\\\\//}; all=${all//\\\"/ }; all=${all# }; all=${all#\"}; all=${all%%\"*} # the command, without the fields after it
+  all=${all//\\[nr]/$'\n'}; all=${all//\\t/ }; all=${all//[\\\"\'\`]/}; all=${all//[;|&()]/$'\n'}
+  local s='[[:space:]]' names_only='[[:space:]](-[a-zA-Z]*[lLcq][a-zA-Z]*|--(files|files-with-matches|files-without-match|name-only|count|count-matches|quiet|silent))([[:space:]]|$)'
+  local no_values='[[:space:]](-q|--quiet|--services|--volumes|--images|--profiles|--networks|--hash)([[:space:]=]|$)' dry='[[:space:]](-[a-zA-Z]*n[a-zA-Z]*|--dry-run)([[:space:]]|$)' m
+  why=
+  while IFS= read -r part; do
+    part=" $part "
+    if [[ $part =~ ${word}rg$s || $part =~ grep$s(.*$s)?(-[a-z]*r|--(recursive|deref|directories=rec|no-index|untracked)|-d\ *recurse) ]]; then
+      shopt -u nocasematch; m=; [[ $part =~ $names_only ]] && m=1; shopt -s nocasematch
+      [ -n "$m" ] || { why='is a search of folders that prints lines'; return; }
+    fi
+    if [[ $part =~ findstr$s.*/s && ! $part =~ /[a-z]*m$s ]]; then why='is a search of folders that prints lines'; return; fi
+    if [[ $part =~ $reader && $part == *[*?{[]* ]]; then why='reads or changes files by a wildcard'; return; fi
+    if [[ $part =~ ${word}xargs$s && $part =~ $reader ]]; then why='reads files that another command names'; return; fi
+    if [[ $part =~ compose$s(.*$s)?(config|convert)$s && ! $part =~ $no_values ]]; then why='prints the values of environment files'; return; fi
+    m=
+    if [[ $part =~ ${word}git$s(.*$s)?clean$s.*$s?-[a-z]*x && ! $part =~ $dry ]]; then m=1
+    elif [[ $part =~ ${word}git$s(.*$s)?worktree$s+remove$s ]]; then m=1
+    elif [[ $part =~ ${word}rm$s(.*$s)?(-[a-z]*r|--recursive) || $part =~ ${word}(rmdir|rd|del|erase|ri|remove-item)$s(.*$s)?[-/](s|r|rec[a-z]*)$s ]]; then m=1
+    elif [[ $part =~ ${word}find$s.*-delete$s ]]; then m=1; fi
+    if [ -n "$m" ]; then
+      [ -n "$off" ] || { off=1; ! deletes_left || off=0; }
+      [ "$off" = 0 ] || { why='deletes whole folders or ignored files'; return; }
+    fi
+  done <<<"$all"
+  # PowerShell: the search is one part, the folders are another.
+  if [[ $all =~ ${word}(select-string|sls|get-content|gc)$s && $all =~ $s-(r|rec[a-z]*|s)$s ]]; then why='is a search of folders that prints lines'; fi
+}
+
 # fallback <reason>: the guard cannot check the call (EG12).
 fallback() {
-  plain "${in#*\"tool_input\"}"
-  if [[ $text =~ $names ]]; then
-    echo "Lodestar env guard: blocked. $1, and the call names a file that may hold keys. Repair the tool or use a simpler command; anything else still runs." >&2
+  local rest=${in#*\"tool_input\"} why=
+  case $in in
+    *'"tool_name":"Read"'*|*'"tool_name":"Edit"'*|*'"tool_name":"Write"'*|*'"tool_name": "Read"'*|*'"tool_name": "Edit"'*|*'"tool_name": "Write"'*)
+      rest=${rest#*\"file_path\":}; rest=${rest# }; rest=${rest#\"}; rest=${rest%%\"*}; plain "$rest" ;;
+    *'"tool_name":"Grep"'*|*'"tool_name": "Grep"'*)
+      plain "$rest"; [[ ! $rest =~ \"output_mode\":\ ?\"content ]] || why='is a search that prints lines' ;;
+    *) plain "$rest"; risky "$rest" ;;
+  esac
+  local w a=$text; for w in example sample template; do a=${a//.env.$w/}; done; a=${a//.pub/_}
+  if [[ $a =~ $names ]]; then why='names a file that may hold keys'; fi
+  if [ -n "$why" ]; then
+    echo "Lodestar env guard: blocked. $1, and the call $why. Repair the tool or use a simpler command; anything else still runs." >&2
     exit 2
   fi
   note "$1"
@@ -91,12 +170,7 @@ esac
 body=${in#*\"tool_input\"}; body=${body#*\{}
 plain "$body"
 [[ $text =~ $names ]] && ask
-word='(^|[^a-z0-9_.-])'
-closer="lodestar|env-guard|vercel.*pull|${word}(rg|xargs)[[:space:]]|grep.*[[:space:]](-[a-z]*r|--(recursive|deref|no-index|untracked))|findstr.*/s|-exec|-recurse"
-closer="$closer|${word}git[[:space:]].*(diff|show|log|stash|clean|worktree)|compose.*(config|convert)"
-closer="$closer|${word}(rm|rmdir|rd|del|erase|ri|remove-item)[[:space:]].*[[:space:]][-/][a-z]*[rs]|-delete"
 [[ $text =~ $closer ]] && ask
-reader="${word}(cat|tac|nl|bat|less|more|head|tail|[ef]?grep|findstr|sed|g?awk|cut|sort|diff|strings|base64|xxd|od|hexdump|jq|yq|cp|mv|tee|truncate|curl|scp|get-content|gc|type|select-string|sls|copy-item|move-item|copy|move|cpi|mi|set-content|add-content|clear-content|out-file|sc|ac|clc)[[:space:]]|[<>]"
 [[ $text =~ $reader ]] || exit 0
 [[ $text == *[*?{[]* ]] && ask
 # A link with a harmless name may lead to a secret file.

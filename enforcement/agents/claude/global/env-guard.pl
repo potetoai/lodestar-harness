@@ -24,6 +24,7 @@ $ENV{GIT_OPTIONAL_LOCKS} = 0;
 $ENV{MSYS2_ARG_CONV_EXCL} = '*'; # git gets its words as they are, so paths go to it as C:/...
 
 our ($cwd, $remote, $shell, $found) = ('', 0, 'sh', 0); # $remote: another machine or container; $found: judging what find or xargs hands on
+my $session_cwd = ''; # where the session is; $cwd follows each cd
 my $unknown = "\2"; # stands for a part of a path that only the shell knows
 my (%on, %ps_on, %tool, %helper);
 sub on { my ($names, $do) = @_; push @{$on{$_}}, $do for split ' ', $names }
@@ -88,9 +89,10 @@ sub kind {
 }
 sub on_fail_list { my $n = lc shift; $n =~ s{.*/}{}s; $n =~ /^(?:\.env(?:\.local|\..+\.local)?|\.dev\.vars(?:\..+)?)$/s } # EG15
 sub holds_private_key { my $f = shift; open(my $h, '<:raw', $f) or return 1; read($h, my $t, 1048576); ($t // '') =~ /PRIVATE KEY/ }
+my %untracked; # real paths that secret_in found to be not tracked
 # is_public <real path>: tracked and as committed; "changed" when only the content differs
 sub is_public {
-  my $r = shift; my ($dir, $n) = $r =~ m{^(.*)/([^/]+)$} or return ''; return '' if on_fail_list($n); $dir = '/' if $dir eq '';
+  my $r = shift; my ($dir, $n) = $r =~ m{^(.*)/([^/]+)$} or return ''; return '' if on_fail_list($n); return '' if $untracked{$r}; $dir = '/' if $dir eq '';
   $dir .= '/' if $dir =~ /^[A-Za-z]:$/;
   my ($have, $rc) = git($dir, 'rev-parse', '-q', '--verify', "HEAD:./$n"); return '' if $rc || $have !~ /^[0-9a-f]{40,}/;
   my ($is, $rc2) = git($dir, 'hash-object', '--', "./$n"); return '' if $rc2;
@@ -124,22 +126,30 @@ sub secret {
 # --- the answer (EG10) -------------------------------------------------------------------
 my (@bad, %said, $note);
 sub shown { my $p = shift; $p =~ s/\Q$unknown\E+/.../g; $p =~ s{^\.\.\./}{} if $p =~ m{^\.\.\./[^/]+$}; $p =~ s/[^\w.\/~: \x80-\xff-]/?/g; substr $p, 0, 200 }
-# block <what: read|replace|append|load|any text> <secret>: the call must not run
-sub block { my ($what, $s) = @_; push @bad, [$what, $s] unless $said{"$what $s->{path}"}++ }
+# block <what: a key of %why, or a text> <secret> [hint]: the call must not run. {} as the
+# secret: no file is known, the text is the whole line. The hint is the way out.
+sub block { my ($what, $s, $hint) = @_; push @bad, [$what, $s, $hint] unless $said{"$what " . ($s->{path} // '')}++ }
 my %why = (
   read => 'this call would print, copy or send it',
   replace => 'this call would replace or change it, and its keys would be lost',
   append => 'its last line has no line break, or cannot be checked, so the new line would join it',
   append_ps => 'PowerShell may add the text in another encoding, or join it to the last line',
+  shown => 'git would print its content here',
+  search => 'this search would print its lines',
+  lose => 'this call would delete it, and its keys would be lost',
+  compose => 'docker compose would print its values here',
   load => 'this call loads it and also prints variables or traces the shell' );
 sub answer {
   if (!@bad) { print defined $note ? "NOTE$note" : 'PASS'; return }
   my $g = "bash $self_dir/env-guard.sh"; my (@l, %do);
   for (@bad[0 .. ($#bad > 4 ? 4 : $#bad)]) {
-    my ($what, $s) = @$_; my $f = shown($s->{path});
+    my ($what, $s, $hint) = @$_; $do{0} //= $hint if defined $hint; if (!defined $s->{path}) { push @l, "- $what."; next } my $f = shown($s->{path});
     push @l, "- $f holds keys: " . ($why{$what} // $what) . '.';
     push @l, '  git tracks it, but it differs from the commit, so it counts as secret until the commit.' if $s->{changed};
-    if ($what eq 'read' && $s->{kind} eq 'env') { $do{1} = "To see which names it has, without values: $g names \"$f\"" }
+    if ($what eq 'compose') { $do{0} //= 'Use a form that prints no values: docker compose config -q, or --services.' }
+    elsif ($what eq 'lose') { $do{2} = 'Move it to a safe place first when it is still needed, or ask the owner to delete it.' }
+    elsif ($what =~ /^(?:shown|search)$/) { }
+    elsif ($what eq 'read' && $s->{kind} eq 'env') { $do{1} = "To see which names it has, without values: $g names \"$f\"" }
     elsif ($what eq 'read') { $do{1} = 'Use the key through the program that signs in with it (ssh -i, curl --key). If you need something from it, ask the owner.' }
     elsif ($what eq 'load') { $do{3} = 'Load it and run the program in one call, without env, printenv, set, export -p, echo of a variable, or set -x.' }
     elsif ($s->{kind} eq 'env') { $do{2} = "To add a variable: $g add \"$f\" <NAME>  (or >> when the file ends in a line break). To change or replace it, ask the owner." }
@@ -200,6 +210,7 @@ sub paths {
         $q =~ s{^([A-Za-z]):(?=/)}{/\l$1} if $win;
         @hit = File::Glob::bsd_glob($q, File::Glob::GLOB_QUOTE() | ($fold ? File::Glob::GLOB_NOCASE() : 0));
       }
+      if (!@hit || $shell ne 'sh') { (my $dot = $q) =~ s{(?<=/)(?=[*?\[][^/]*$)}{.}; push @hit, grep { !m{/\.\.?$} } File::Glob::bsd_glob($dot, File::Glob::GLOB_QUOTE() | ($fold ? File::Glob::GLOB_NOCASE() : 0)) if $shell ne 'sh' && !$remote && $dot ne $q && index($q, $unknown) < 0 } # there * takes names with a dot in front
       if (@hit) { push @out, map { full($_) } @hit } elsif ((my $n = could($p)) ne '') { my ($d) = $plain =~ m{^(.*/)}; push @out, full(($d // '') . $n) }
     }
   }
@@ -440,9 +451,9 @@ sub find_words {
 }
 # hand_on <command> <paths> <words> <place>: judge the words with each secret path in the place, or after them
 sub hand_on {
-  my ($c, $hits, $words, $place) = @_; my $n = 0; local $found = 1; my %c = (%$c, docs => [], pipe => 0);
+  my ($c, $hits, $words, $place) = @_; my ($n, $dirs) = (0, 0); local $found = 1; my ($run) = map { name_of($_) } grep { defined } (unwrap(@$words))[0]; my $deep = ($run // '') =~ /^(?:rm|rg|[ef]?grep)$/; my %c = (%$c, docs => [], pipe => 0);
   for my $p (@$hits) {
-    next unless kind($p) && secret($p); last if ++$n > 5; my $put = 0; my @w;
+    if ($deep && -d $p) { last if ++$dirs > 20 } else { next unless kind($p) && secret($p); last if ++$n > 5 } my $put = 0; my @w;
     for (@$words) { if ($place ne '' && index($_->{v}, $place) >= 0) { my $v = $_->{v}; $v =~ s/\Q$place\E/$p/g; push @w, mk($v); $put = 1 } else { push @w, $_ } }
     push @w, mk($p) if !$put && $place eq ''; judge_words(\%c, @w);
   }
@@ -458,6 +469,18 @@ sub piped {
   return map { full($_) } @{find_words(@w)->{hits}} if $n eq 'find';
   if ($n =~ /^(?:echo|printf|ls)$/) { my (undef, @f) = opts('', '', @w); return map { my $w = $_; map { paths(/\S/ ? { %$w, v => $_, m => $w->{glob} ? $_ : "\1" x length $_, holes => [] } : ()) } @{$w->{holes} // []} ? () : split /[\s\0]+/, $w->{v} } @f }
   if ($n =~ /^(?:sort|uniq|head|tail|tr|cat|tee)$/) { return piped($c->{pipe}) }
+  if ($n eq 'git') { # the files git ls-files prints
+    my ($dir, $sub, @r) = git_words(@w); return () if $remote || $sub ne 'ls-files' || index($dir, $unknown) >= 0 || !-d $dir; my ($o, @f) = opts('xX', 'exclude exclude-from exclude-per-directory', @r); local $cwd = $dir;
+    my ($t) = git(real($dir) . '/', 'ls-files', '-z', (map { "-$_" } grep { $o->{$_} } qw(c o i m d)), (map { "--$_" } grep { $o->{$_} } qw(cached others ignored modified deleted exclude-standard)), map({ ('-x', (in_shell($_))[1]) } vals($o, 'x', 'exclude')), '--', map { my ($b, @t) = in_shell($_); @t } @f);
+    return map { full($_) } split /\0/, $t;
+  }
+  if ($n =~ /^(?:rg|[ef]?grep)$/) { # names: rg --files, grep -rl
+    my ($o, @s) = search_of($n, $c, @w); my @p = map { $_->{path} } @s; return @p if $o->{files};
+    if (grep { $o->{$_} } qw(l files-with-matches)) {
+      my @e = vals($o, 'e', 'regexp'); @e = (opts('efmABCdDgtTrjME', $n eq 'rg' ? $rg_long : $grep_long, @w))[1] unless @e; return @p if !@p || !defined $e[0] || vals($o, 'f', 'file');
+      my ($t, $rc) = capture('grep', '-lZ', (map { "-$_" } grep { $o->{$_} } qw(i w x)), $n eq 'rg' || $o->{P} ? '-P' : $n eq 'fgrep' || $o->{F} ? '-F' : $n eq 'egrep' || $o->{E} ? '-E' : (), map({ ('-e', $_->{v}) } @e), '--', @p); return $rc > 1 ? @p : split /\0/, $t;
+    }
+  }
   if ($n =~ /^e?grep$/) {
     my ($o, @f) = opts('efmABC', $grep_long, @w); my ($e) = (vals($o, 'e', 'regexp'), @f); return () unless $e; my $t = $e->{v}; my $i = $o->{i} ? '(?i)' : '';
     $t =~ s/\\([|()+?{}])/\x01$1/g, $t =~ s/(?<!\x01)([|()+?{}])/\\$1/g, $t =~ s/\x01//g unless $n eq 'egrep' || $o->{E} || $o->{P};
@@ -611,7 +634,12 @@ sub ps_args {
 sub ps_path { my $o = shift; grep { $_ } @$o{qw(path literalpath lp pspath filepath)} }
 sub ps_piped { # the files a pipe hands on: '.env' | gc, Get-ChildItem .env | gc
   my $c = $_[0]{pipe}; return () unless ref $c && @{$c->{words}}; my ($w, @r) = @{$c->{words}};
-  return $w if $w->{q}; return () unless $w->{v} =~ /^(?:get-childitem|gci|ls|dir|get-item|gi|resolve-path)$/i; my ($o, @f) = ps_args(@r); my @p = (ps_path($o), @f);
+  return $w if $w->{q}; return ps_piped($c) if $w->{v} =~ /^(?:sort-object|sort|select-object|select)$/i; return () unless $w->{v} =~ /^(?:get-childitem|gci|ls|dir|get-item|gi|resolve-path)$/i; my ($o, @f) = ps_args(ps_rec(@r)); my @p = (ps_path($o), @f);
+  if (!$remote && $w->{v} =~ /^(?:get-childitem|gci|ls|dir)$/i) { # the files in the folders it lists
+    my $deep = $o->{recurse} || $o->{depth}; my @g = map { ($_->{v}, map { $_->{v} } @{$_->{more} // []}) } grep { $_ } @$o{qw(filter include)}; push @g, map { "!$_->{v}" } map { ($_, @{$_->{more} // []}) } grep { $_ } $o->{exclude}; my (@dirs, @files);
+    for my $x (@p ? map({ ($_, @{$_->{more} // []}) } @p) : mk($cwd)) { my $one = { %$x, more => [] }; my @d = grep { index($_, $unknown) < 0 && -d $_ } paths($one); if (@d) { push @dirs, @d } else { push @files, $one; if ($deep) { my ($b, $t) = in_shell($one); my ($d, $l) = $b ? () : full($t) =~ m{^(.*)/([^/]*)$}; push @dirs, $d and push @g, $l if defined $l } } }
+    return (@files, map { mk($_->{path}) } searched({ hidden => $win || $o->{force}, ignored => 1, globs => \@g, $deep ? () : (depth => 1) }, @dirs));
+  }
   my ($n) = grep { $_ } @$o{qw(filter include)}; if ($n) { my ($d) = @p; return $d ? { %$n, v => "$d->{v}/$n->{v}", m => "$d->{m}/$n->{m}", glob => 1 } : $n } return @p;
 }
 ps_on('get-content gc type cat format-hex fhx', sub { my ($c, @w) = @_; my ($o, @f) = ps_args(@w); @f = (ps_path($o), @f); reads(@f ? @f : ps_piped($c)) });
@@ -633,6 +661,251 @@ ps_on('invoke-webrequest iwr invoke-restmethod irm', sub { my ($c, @w) = @_; my 
 ps_on('set-location sl cd chdir push-location pushd', sub { my ($c, @w) = @_; my ($o, @f) = ps_args(@w); go((ps_path($o), @f)[0]) });
 ps_on('invoke-expression iex', sub { my ($c, @w) = @_; my (undef, @f) = ps_args(@w); judge_ps(text_of($_)) for @f });
 
+# --- secret files in a folder -------------------------------------------------------------------
+# top_of <full path>: the top of the checkout it lies in, or ''
+sub top_of { my $d = shift; while ($d ne '') { return $d if there("$d/.git"); $d =~ s{/[^/]*$}{} or last } '' }
+my @tree_names = map { ('-o', '-iname', $_) } qw(.env .env.* ?*.env .envrc .dev.vars .dev.vars.* *.key *.p8 *.p12 *.pfx *.jks *.keystore *.pem id_rsa id_dsa id_ecdsa id_ed25519 .pgpass .git-credentials .netrc credentials service-account*.json);
+shift @tree_names;
+# tree <options> <folders>: [path, folder] of each file in them whose name is one of a
+# secret file. Options: depth, follow (links to folders too).
+sub tree {
+  my ($o, @roots) = @_; my (%seen, @out); @roots = grep { !$seen{$_}++ && index($_, $unknown) < 0 && -d $_ && !m{/(?:node_modules|\.venv|\.git)(?:/|$)}i } @roots;
+  return () if $remote || !@roots;
+  my ($t) = capture('find', $o->{follow} ? '-L' : '-H', @roots, defined $o->{depth} ? ('-maxdepth', $o->{depth}) : (),
+    '(', '-name', 'node_modules', '-o', '-name', '.venv', '-o', '-name', '.git', ')', '-prune', '-o', '(', @tree_names, ')', '!', '-type', 'd', '-print0');
+  my %done; for my $p (split /\0/, $t) { my ($r) = grep { index($p, $_ eq '/' ? '/' : "$_/") == 0 } @roots; push @out, [$p, $r // $cwd] if kind($p) && !$done{$p}++ }
+  return @out;
+}
+# secret_in <n> <paths>: the first <n> that are secret. One git call finds those that
+# git does not track, so that not every file needs its own.
+sub secret_in {
+  my ($max, @p) = @_; my (%by, @out);
+  for (@p) { push @{$by{top_of($_)}}, $_ if kind($_) eq 'env' && !on_fail_list($_) }
+  for my $top (grep { $_ ne '' && @{$by{$_}} > 1 } keys %by) {
+    my @f = @{$by{$top}}; $#f = 299 if @f > 300; my ($o, $rc) = git(real($top) . '/', '--literal-pathspecs', 'ls-files', '-z', '--', map { substr $_, 1 + length $top } @f);
+    next if $rc; my %has = map { lc $_ => 1 } split /\0/, $o; $has{lc substr $_, 1 + length $top} or $untracked{real($_)} = 1 for @f;
+  }
+  for (@p) { my $s = secret($_); push @out, $s if $s && $s->{exists}; last if @out >= $max } return @out;
+}
+sub glob_re { # a pattern of rg, grep or PowerShell without braces
+  my ($p, $any_case) = @_; my $re = '';
+  while ($p =~ m{\G(?:(\*\*/)|(\*\*)|(\*)|(\?)|\[([!^]?)(\]?[^\]]*)\]|\\(.)|(.))}gs) {
+    $re .= defined $1 ? '(?:.*/)?' : defined $2 ? '.*' : defined $3 ? '[^/]*' : defined $4 ? '[^/]' : defined $6 ? '[' . ($5 ne '' ? '^' : '') . ($6 =~ s/([\\\[\]])/\\$1/gr) . ']' : quotemeta($7 // $8);
+  }
+  return eval { $any_case ? qr/^$re$/i : qr/^$re$/ } // qr/(?!)/;
+}
+# glob_hits <pattern> <path> <folder searched> <also the folders above the file> <any case>
+sub glob_hits {
+  my ($pat, $p, $root, $dirs, $any_case) = @_; my $only_dir = $pat =~ s{(?<=.)/$}{}; my $flat = $pat !~ m{/}; $pat =~ s{^(?:\./|/)}{};
+  my $rel = substr $p, 1 + length $root; my $from = $flat || index($p, "$cwd/") != 0 ? $rel : substr $p, 1 + length $cwd; my @part = split m{/}, $from;
+  for my $re (map { glob_re($_, $any_case) } braces($pat)) {
+    for my $i ($dirs ? (0 .. $#part) : $#part) { next if $only_dir && $i == $#part; return 1 if ($flat ? $part[$i] : join '/', @part[0 .. $i]) =~ $re }
+  }
+  return 0;
+}
+# searched <options> <folders>: the secret files a recursive search of them reads.
+# Options: those of tree; globs (list; "!" in front leaves out); hidden and ignored
+# (reads those too); types (of rg).
+sub searched {
+  my ($o, @roots) = @_; my (@take, %by); my @g = @{$o->{globs} // []}; my $only = grep { !/^!/ } @g;
+  for my $x (tree($o, @roots)) {
+    my ($p, $root) = @$x; my $is = $only ? 'out' : 'plain';
+    for my $g (@g) { my $not = $g =~ /^!(.*)/s; $is = $not ? 'out' : 'named' if glob_hits($not ? $1 : $g, $p, $root, $not, !$not) }
+    next if $is eq 'out' || $o->{types} && !grep { of_type($_, $p) } @{$o->{types}};
+    if ($is eq 'plain' && !$o->{hidden}) { next if substr($p, length $root) =~ m{/\.} }
+    push @take, $p; my $top = $is eq 'plain' && !$o->{ignored} ? top_of($p) : ''; push @{$by{$top}}, [$p, $root] if $top ne '';
+  }
+  my %gone;
+  for my $top (keys %by) { # what an ignore rule leaves out, unless the search starts in an ignored folder
+    my @x = @{$by{$top}}; $#x = 299 if @x > 300; my %root = map { $_->[1] => 1 } @x; my $cut = 1 + length $top;
+    for my $file ('', '.ignore', '.rgignore') {
+      next if $file ne '' && !-f "$top/$file"; my $r = real($top);
+      my ($t) = git("$r/", $file ne '' ? ('-c', "core.excludesFile=$r/$file") : (), 'check-ignore', '--no-index', '--', map { substr $_, $cut } (map { $_->[0] } @x), grep { length $_ >= $cut } keys %root);
+      my %hit = map { ("$top/$_" => 1) } split /\n/, $t; $hit{$_->[0]} && !$hit{$_->[1]} and $gone{$_->[0]} = 1 for @x;
+    }
+  }
+  return secret_in(8, grep { !$gone{$_} } @take);
+}
+sub of_type { my ($t, $p) = @_; $t eq 'all' || $t eq 'json' && $p =~ /\.json$/i || $t eq 'sh' && $p =~ m{(?:/|\.)env$}i } # types of rg that hold names of secret files
+sub base { my $n = shift; $n =~ s{.*/}{}s; $n }
+sub each_name { my ($form, @s) = @_; my %seen; join ' ', map { sprintf $form, $_ } grep { !$seen{$_}++ } map { shown(base($_->{path})) } @s }
+
+# --- git output (EG2), git clean and worktree (EG3), git grep (EG4) ---------------------------------
+my $git_keep = qr/^(?:-(?:\d+|[iEFPRmcgawb]|n\d+|[SG].+)|--(?:cached|staged|merge-base|all|branches|tags|remotes|glob|exclude|since|until|after|before|author|committer|grep|invert-grep|all-match|basic-regexp|extended-regexp|fixed-strings|perl-regexp|regexp-ignore-case|pickaxe-all|pickaxe-regex|diff-filter|find-object|first-parent|merges|no-merges|max-count|skip|reverse|not|follow|cc|diff-merges|no-diff-merges|remerge-diff|min-parents|max-parents|no-min-parents|no-max-parents|full-history|full-diff|dense|sparse|simplify-merges|simplify-by-decoration|ancestry-path|left-only|right-only|left-right|cherry-pick|cherry-mark|cherry|reflog|walk-reflogs|root|text|include-untracked|only-untracked)(?:=.*)?)$/s;
+my %git_value = map { $_ => 1 } qw(-n -S -G -O -l -L --glob --exclude --since --until --after --before --author --committer --grep --diff-filter --find-object --max-count --skip --output --src-prefix --dst-prefix --line-prefix --ws-error-highlight --anchored --inter-hunk-context --diff-algorithm --skip-to --rotate-to --output-indicator-new --output-indicator-old --output-indicator-context);
+# in_shell <word>: (the texts a program gets for it, 1 when a part of it is not known)
+sub in_shell { my $w = shift; my $blind = 0; my $t = filled($w, sub { my $k = known($_[0]); $blind = 1 if $k eq $unknown; $k }); return (0, $t) unless $w->{brace}; my @b = braces($t); return ($blind, @b) }
+on('git', sub {
+  my ($c, @w) = @_; return if $remote; (my $dir, my $sub, @w) = git_words(@w); my @cmd = ($sub);
+  if ($sub eq 'stash') { return unless @w && $w[0]{v} =~ /^(?:show|list)$/; push @cmd, (shift @w)->{v} } elsif ($sub !~ /^(?:diff|show|log)$/) { return }
+  return if grep { $_->{v} eq '--no-index' } @w; my $stash_show = @cmd > 1 && $cmd[1] eq 'show';
+  my ($patch, $short, $blind, $dropped, $cached, $dashes, $quiet, @keep, @revs, @files) = (0) x 7;
+  while (@w) {
+    my $w = shift @w; my ($b, @t) = in_shell($w); $b = 1 if grep { index($_, $unknown) >= 0 } @t; my $v = $t[0] // '';
+    if ($dashes) { $blind ||= $b; push @files, @t; next } if ($v eq '--') { $dashes = 1; next }
+    if ($v !~ /^-./s) { $blind ||= $b; push @revs, @t; next }
+    if ($v =~ /^(?:-p|-U\d*|--patch.*|--unified.*|--word-diff.*|--color-words.*|--cc|--binary|--check|--remerge-diff)$/s || $v eq '-u' && !$stash_show || $v eq '-c' && $sub ne 'diff') { $patch = 1; $quiet = 0; next unless $v =~ $git_keep }
+    elsif ($v =~ /^(?:-s|--no-patch|--quiet)$/) { $quiet = 1; next }
+    elsif ($v =~ /^--(?:(?:stat|dirstat)(?:[=,].*)?|numstat|shortstat|name-only|name-status|summary|compact-summary|raw)$/ || $v =~ /^-X/) { $short = 1; next }
+    if ($v =~ /^-L(.*)/s) { my $x = $1 ne '' ? $1 : @w ? (in_shell(shift @w))[1] : ''; local $cwd = $dir; reads(mk($1)) if $x =~ /:([^:]+)$/; return }
+    my $keep = $v =~ $git_keep || $v eq '-n' || $v =~ /^-[SG]$/ || $stash_show && $v eq '-u'; $cached = 1 if $v =~ /^--(?:cached|staged)$/;
+    my @x = $v; if ($git_value{$v} && @w) { my ($b2, $t) = in_shell(shift @w); push @x, $t; $blind ||= $b2 if $keep }
+    if ($keep) { $blind ||= $b; push @keep, @x } elsif ($v !~ /^--(?:oneline|graph|no-pager|color|format|pretty|abbrev|decorate|date)/) { $dropped = 1 }
+  }
+  return if $quiet || !($patch || !$short && $sub =~ /^(?:diff|show)$/);
+  if ($sub eq 'show' && @revs) { # <rev>:<file> prints a file; the check above looks at those with a revision
+    for (@revs) { if (m{^:(?:[0-3]:)?([^/].*)}s) { local $cwd = top_of($dir) || $dir; reads(mk($1)) } } @revs = grep { !/:/ || m{^:/} || /\^\{/ } @revs or return;
+  }
+  if ($blind || index($dir, $unknown) >= 0) { $note //= 'it is not known which files git would print (a part of the command is in a variable)'; return }
+  return unless -d $dir; my $top = top_of($dir); my @there = grep { local $cwd = $dir; there(full($_)) } @revs;
+  if ($sub eq 'diff' && (@revs + @files) == 2) { # two files, one of them outside: git compares them without the repository
+    my @f = map { local $cwd = $dir; full($_) } @revs, @files; if ($top eq '' || grep { there($_) && index("$_/", "$top/") != 0 } @f) { reads(map { mk($_) } @f); return }
+  }
+  return if $top eq '';
+  my ($o, $rc) = git(real($dir) . '/', @cmd, '--name-only', '-z', '--no-renames', '--no-ext-diff', $sub eq 'diff' || $stash_show ? () : '--format=', @keep, @revs, $dashes ? ('--', @files) : ());
+  if ($rc) { $note //= 'git could not say which files it would print' if $dropped || $rc !~ /^(?:128|129)$/; return }
+  my %seen; my @n = grep { $_ ne '' && !$seen{$_}++ && kind("$top/$_") } split /[\0\n]+/, $o or return; my $revs = $dashes ? @revs : @revs - @there; my $two = $revs > 1 || grep { /\.\./ } @revs;
+  my $any = $sub eq 'stash' || $sub eq 'diff' && ($cached || !$revs); my %head; # $any: what is listed is no committed content
+  my @ask = grep { kind("$top/$_") eq 'env' && !on_fail_list($_) } @n; $#ask = 299 if @ask > 300;
+  if (!$any && @ask) { my ($t) = git(real($top) . '/', '--literal-pathspecs', 'ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', @ask); $head{$_} = 1 for split /\0/, $t }
+  my @bad;
+  for my $n (@n) {
+    my $p = "$top/$n"; my $kind = kind($p); my $s = $sub eq 'diff' && !$two && there($p) ? secret($p) : undef;
+    next if is_off(real($p)) || $kind eq 'pem' && -f $p && !holds_private_key($p) || !$s && !$any && $head{$n}; push @bad, $s // { path => $p, kind => $kind, exists => 1, changed => 0 };
+  }
+  return unless @bad; my $in = $dir eq $top; my $not = join ' ', map { "'" . ($in ? ':!' : ':/!') . shown(substr $_->{path}, 1 + length $top) . "'" } @bad > 20 ? @bad[0 .. 19] : @bad;
+  block('shown', $_, "To see the rest, add this at the end: -- " . ($in ? '.' : ':/') . " $not   (or use --stat or --name-only)") for @bad;
+});
+
+my $left; # EG3: 1 where the delete guard is on, so deletes are left to it
+sub left_alone { $left //= is_on($ENV{CLAUDE_PROJECT_DIR} ? posix($ENV{CLAUDE_PROJECT_DIR}) : $session_cwd) || is_on($session_cwd) || is_on($cwd) ? 1 : 0 }
+# saved <full path>: the main worktree has an identical copy, outside the folders in @gone
+our @gone;
+sub saved {
+  my $p = shift; my $top = top_of($p); return 0 if $top eq '' || -d "$top/.git"; (my $main = by_hand($top)) =~ s/^git // or return 0; $main =~ s{/\.git$}{} or return 0;
+  my $copy = $main . substr $p, length $top; return 0 unless -f $copy; my $k = key($copy); return 0 if $k eq key($p) || grep { in_or_is($k, key($_)) } @gone;
+  my ($a, $b) = map { my $f = $_; my $t; if (open my $h, '<:raw', $f) { local $/; $t = <$h> } $t } $p, $copy; return defined $a && defined $b && $a eq $b;
+}
+# deletes <with folders> <full paths>
+sub deletes {
+  my ($deep, @p) = @_; return if !@p || !$remote && left_alone(); my @dirs = grep { !$remote && index($_, $unknown) < 0 && -d $_ } @p; my %dir = map { $_ => 1 } @dirs;
+  for (grep { !$dir{$_} } @p) { my $s = secret($_); block('lose', $s) if $s && $s->{exists} } return unless $deep; local @gone = (@gone, @dirs);
+  my @in = map { $_->[0] } tree({}, grep { $shell ne 'sh' || !-l $_ } @dirs); block('lose', $_) for secret_in(5, grep { !saved($_) } @in);
+}
+on('rm', sub { my ($c, @w) = @_; return if $shell eq 'cmd'; my ($o, @f) = opts('', '', @w); deletes(scalar(grep { $o->{$_} } qw(r R recursive)), map { paths($_) } @f) });
+on('unlink shred', sub { my ($c, @w) = @_; my (undef, @f) = opts('ns', 'iterations size random-source', @w); deletes(0, map { paths($_) } @f) });
+on('del erase rd rmdir', sub {
+  my ($c, @w) = @_; return unless $shell eq 'cmd'; my $n = name_of($c->{words}[0] // $none); my ($deep, @f) = 0;
+  for (@w) { if ($_->{v} =~ m{^//?([a-z])(?::.*)?$}i) { $deep = 1 if lc $1 eq 's' } else { push @f, $_ } } my @p = map { paths($_) } @f;
+  if ($deep && $n =~ /^(?:del|erase)$/) { deletes(0, map { my ($d, $l) = m{^(.*)/([^/]*)$}; -d $_ ? map({ $_->[0] } tree({}, $_)) : map { $_->[0] } grep { glob_hits($l, @$_, 0, 1) } tree({}, $d) } @p) } deletes($deep, @p);
+});
+sub ps_rec { map { $_->{m} =~ /^-(?:r|re|rec|recu|recur|recurs|recurse|s)$/i ? { v => '-recurse', m => '-recurse' } : $_ } @_ } # -r is -Recurse for commands that have it
+ps_on('remove-item ri rm del erase rd rmdir', sub {
+  my ($c, @w) = @_; my ($o, @f) = ps_args(ps_rec(@w)); return if $o->{whatif}; @f = (ps_path($o), @f); @f = ps_piped($c) unless @f; my @p = map { paths($_) } @f;
+  if (my ($n) = grep { $_ } @$o{qw(include filter)}) { @p = map { $_->[0] } grep { my $x = $_; grep { glob_hits($_->{v}, @$x, 0, 1) } $n, @{$n->{more} // []} } tree($o->{recurse} ? {} : { depth => 1 }, map { m{^(.*)/[^/]*[*?][^/]*$} ? $1 : $_ } @p) }
+  deletes($o->{recurse} ? 1 : 0, @p);
+});
+on('find', sub {
+  my ($c, @w) = @_; return unless grep { $_->{v} =~ /^--?delete$/ } @w; deletes(0, grep { kind($_) } map { full($_) } @{find_words(@w)->{hits}});
+});
+on('git', sub {
+  my ($c, @w) = @_; return if $remote; (my $dir, my $sub, @w) = git_words(@w); return unless $sub =~ /^(?:clean|worktree)$/ && index($dir, $unknown) < 0 && -d $dir; local $cwd = $dir;
+  if ($sub eq 'worktree') {
+    return unless @w && (shift @w)->{v} eq 'remove'; my (undef, @f) = opts('', '', @w); return unless @f; my ($p) = paths($f[0]); return unless defined $p;
+    if (!-d $p) { my ($t) = git(real($dir) . '/', 'worktree', 'list', '--porcelain'); my $n = $f[0]{v}; $n =~ s{\\}{/}g; ($p) = map { posix($_) } grep { m{(?:^|/)\Q$n\E$} } $t =~ /^worktree (.+)$/mg; return unless defined $p }
+    deletes(1, $p); return;
+  }
+  my ($o, @f) = opts('e', 'exclude', @w); return if $o->{n} || $o->{'dry-run'} || !($o->{x} || $o->{X}) || left_alone(); local $ENV{LC_ALL} = 'C';
+  my ($t, $rc) = git(real($dir) . '/', 'clean', '-n', (map { $o->{$_} ? "-$_" : () } qw(d x X)), @{$o->{f} // []} > 1 ? '-ff' : (), map({ ('-e', (in_shell($_))[1]) } vals($o, 'e', 'exclude')), '--', map { my ($b, @t) = in_shell($_); @t } @f);
+  if ($rc) { $note //= 'git could not say what it would delete' if $rc !~ /^(?:128|129)$/; return }
+  my @p = map { my $n = $_; if ($n =~ s/^"(.*)"$/$1/) { $n =~ s/\\([0-7]{3})/chr oct $1/ge; $n =~ s/\\(.)/$1/g } full($n) } $t =~ /^Would remove (.+)$/mg;
+  block('lose', $_, 'To clean the rest, leave them out: add ' . each_name("-e '%s'", $_)) for secret_in(5, (grep { !-d $_ } @p), map { $_->[0] } tree({}, grep { -d $_ } @p));
+});
+on('git', sub {
+  my ($c, @w) = @_; return if $remote; (my $dir, my $sub, @w) = git_words(@w); return unless $sub eq 'grep' && index($dir, $unknown) < 0 && -d $dir;
+  my ($o, @f) = opts('efmABC:O', 'max-depth max-count threads context after-context before-context', @w); my $all = $o->{'no-index'}; return unless $all || $o->{untracked};
+  return if grep { $o->{$_} } qw(l L c q name-only files-with-matches files-without-match count quiet); shift @f unless $o->{e} || $o->{f}; local $cwd = $dir;
+  my $rules = $o->{'exclude-standard'} || !$all && !$o->{'no-exclude-standard'}; my @s;
+  my ($t, $rc) = git(real($dir) . '/', 'ls-files', '-z', '-o', $all ? '-c' : (), $rules ? '--exclude-standard' : (), '-x', 'node_modules', '-x', '.venv', '--', map { my ($b, @t) = in_shell($_); @t } @f);
+  if (!$rc) { @s = secret_in(8, grep { kind($_) } map { full($_) } split /\0/, $t) }
+  else { my @p = grep { $_->{v} !~ /^:/ } @f; @s = secret_in(8, map { $_->[0] } tree({}, @p ? map { paths($_) } @p : $cwd)) }
+  block('search', $_, 'Leave them out: add at the end  -- . ' . join ' ', map { my $p = $_->{path}; "':!" . shown(index($p, "$cwd/") == 0 ? substr $p, 1 + length $cwd : $p) . "'" } @s) for @s;
+});
+
+# --- searches (EG4) -----------------------------------------------------------------------------------
+# search_of <name> <command> <words>: (flags, the secret files that a search of folders reads)
+sub search_of {
+  my ($n, $c, @w) = @_; my ($o, @f) = grep_words($n, @w); return ($o) if $remote; my $given = @f; my @r = grep { index($_, $unknown) < 0 && -d $_ } map { paths($_) } @f; my %s;
+  my $text = sub { map { filled($_, \&known) } @_ };
+  if ($n eq 'rg') {
+    return ($o) if !$given && ($c->{pipe} && !$o->{files} || @{$c->{ins} // []} || @{$c->{docs} // []}) || $o->{'type-list'}; my $u = @{$o->{u} // []} + @{$o->{unrestricted} // []};
+    $s{ignored} = $u || grep { $o->{$_} } qw(no-ignore no-ignore-vcs); $s{hidden} = $u > 1 || $o->{'.'} || $o->{hidden}; $s{follow} = $o->{L} || $o->{follow};
+    $s{globs} = [$text->(vals($o, qw(g glob iglob)))]; my @t = $text->(vals($o, 't', 'type')); $s{types} = \@t if @t; my ($d) = $text->(vals($o, qw(d max-depth maxdepth))); $s{depth} = $d if defined $d && $d =~ /^\d+$/;
+  } else {
+    return ($o) unless grep({ $o->{$_} } qw(r R recursive dereference-recursive)) || grep { $_->{v} eq 'recurse' } vals($o, 'd', 'directories');
+    $s{hidden} = $s{ignored} = 1; $s{follow} = $o->{R} || $o->{'dereference-recursive'}; my @no = $text->(vals($o, 'exclude-dir')); s{(?<=.)/+$}{} for @no;
+    @r = grep { my $d = base($_); !grep { $d =~ glob_re($_) } @no } @r; $s{globs} = [$text->(vals($o, 'include')), (map { "!$_" } grep { !m{/} } $text->(vals($o, 'exclude'))), map { "!$_/" } @no];
+  }
+  @r = ($cwd) unless $given; return ($o, @r ? searched(\%s, @r) : ());
+}
+for my $n (qw(grep egrep fgrep rg)) {
+  on($n, sub {
+    my ($c, @w) = @_; my ($o, @s) = search_of($n, $c, @w); return if !@s || grep { $o->{$_} } qw(l L c q files files-with-matches files-without-match count count-matches quiet silent);
+    block('search', $_, 'Leave them out: add ' . each_name($n eq 'rg' ? "-g '!%s'" : "--exclude='%s'", @s) . ' (or print only names with -l)') for @s;
+  });
+}
+# findstr takes its own wildcards, also below the folder with /s, and they match names with a dot in front
+on('findstr', sub {
+  my ($c, @w) = @_; return if $remote; my ($has, $deep, @f) = (0, 0);
+  for (@w) { if ($_->{v} =~ m{^//?([a-z]+)(:?)}i) { my $f = lc $1; if ($2) { $has = 1 if $f =~ /^[cg]$/ } else { return if $f =~ /m/; $deep = 1 if $f =~ /s/ } } else { push @f, $_ } }
+  shift @f unless $has; my @s;
+  for my $w (@f) { my ($b, $t) = in_shell($w); next if $b; my $p = full($t); my ($d, $l) = $p =~ m{^(.*)/([^/]*)$} or next; next unless $deep || $l =~ /[*?]/; push @s, map { $_->[0] } grep { glob_hits($l, @$_, 0, 1) } tree($deep ? {} : { depth => 1 }, $d) }
+  block('search', $_, 'Search a folder or a kind of file without them, or print only names with /m.') for secret_in(8, @s);
+});
+$tool{Grep} = sub {
+  my $i = shift; return unless ($i->{output_mode} // '') eq 'content'; my $p = full($i->{path} // $cwd); if (!-d $p) { my $s = secret($p); block('read', $s) if $s; return }
+  my @g = grep { /\S/ } ($i->{glob} // '') =~ /((?:\{[^}]*\}|[^\s,{])+|\{)/g; my @s = searched({ hidden => 1, globs => \@g, ($i->{type} // '') ne '' ? (types => [$i->{type}]) : () }, $p);
+  my ($x) = map { shown(base($_->{path})) } @s; block('search', $_, "Leave it out with the option glob (\"!$x\"), or use output_mode files_with_matches.") for @s;
+};
+
+# --- docker compose config (EG6) ------------------------------------------------------------------------
+# compose_file <file> <project folder> <seen>: blocks what env_file: names in it; 0 when that cannot be decided
+sub compose_file {
+  my ($f, $dir, $seen) = @_; return 1 if $seen->{$f}++ || !-f $f; my $t = slurp($f) // return 0; my ($own) = $f =~ m{^(.*)/}; my ($ok, $in, $deep) = (1, '', 0);
+  my $take = sub {
+    my ($what, $v) = @_; $v =~ s/\s+#.*//; $v =~ s/^\s*-\s+//; return if $v =~ /^\s*(?:required|format|project_directory)\s*:/; $v =~ s/^\s*(?:path|file)\s*:\s*//; $v =~ s/^\s+|\s+$//g;
+    for my $x (split /\s*,\s*/, $v =~ s/^\[(.*)\]$/$1/r) {
+      $x =~ s/^(["'])(.*)\1$/$2/; next if $x eq '' || $x =~ /^[|>~]?$/; if ($x =~ /[\$\{\}*&]/) { $ok = 0; next }
+      for my $d ($own, $dir) { local $cwd = $d; my $p = full($x); if ($what eq 'env_file') { my $s = secret($p); block('compose', $s) if $s && $s->{exists} } elsif (-f $p) { $ok = 0 unless compose_file($p, $dir, $seen) } }
+    }
+  };
+  for (split /\n/, $t) {
+    next if /^\s*(?:#|$)/; my ($pad) = /^(\s*)/; my $n = length $pad;
+    if ($in ne '') { if ($n > $deep || $n == $deep && /^\s*-\s/) { $take->($in, $_); next } $in = '' }
+    if (/^\s*(?:-\s+)?["']?(env_file|include|extends)["']?\s*:\s*(.*)$/) { my ($k, $v) = ($1, $2); if ($v =~ /^(?:#.*)?$/) { ($in, $deep) = ($k, $n) } elsif ($k ne 'extends' || $v =~ /file/) { $take->($k, $v) } }
+    elsif (/\benv_file\b["']?\s*:/) { $ok = 0 } # written in one line with other keys
+  }
+  return $ok;
+}
+on('docker podman docker-compose podman-compose', sub {
+  my ($c, @w) = @_; my $long = 'context host log-level config file project-name project-directory profile env-file ansi progress parallel';
+  if (name_of((unwrap(@{$c->{words}}))[0] // $none) !~ /-compose$/) { my (undef, @r) = opts('+cHl', $long, @w); return unless @r && $r[0]{v} eq 'compose'; shift @r; @w = @r }
+  my ($o, @r) = opts('+fpc', $long, @w); return unless @r && $r[0]{v} =~ /^(?:config|convert)$/; shift @r; my ($p) = opts('o', 'format output hash', @r);
+  return if grep { $p->{$_} } qw(q quiet services volumes images profiles networks models hash help h);
+  my $unsure = sub { block('It cannot be decided whether docker compose config would print the values of an environment file', {}, 'Use a form that prints no values: docker compose config -q, or --services.') };
+  return $unsure->() if $remote || index($cwd, $unknown) >= 0 || grep { $_->{m} =~ /^COMPOSE_(?:FILE|ENV_FILES|PROJECT_DIRECTORY)=/ } @{$c->{words}};
+  my @given = map { paths($_) } vals($o, 'f', 'file'); my @env = map { paths($_) } vals($o, 'env-file'); my ($dir) = map { paths($_) } vals($o, 'project-directory');
+  push @given, map { full($_) } split /[;:](?![\\\/])/, $ENV{COMPOSE_FILE} if !@given && $ENV{COMPOSE_FILE}; push @env, map { full($_) } split /,/, $ENV{COMPOSE_ENV_FILES} if !@env && $ENV{COMPOSE_ENV_FILES};
+  return $unsure->() if grep { index($_, $unknown) >= 0 || m{/-$} } @given, @env, $dir // ();
+  if (!@given) {
+    my $d = $dir // $cwd;
+    while (1) { @given = grep { -f $_ } map { ("$d/$_.yaml", "$d/$_.yml") } qw(compose docker-compose compose.override docker-compose.override); last if @given || $d !~ s{/[^/]*$}{} || $d eq '' }
+  }
+  if (!defined $dir) { ($dir) = @given ? $given[0] =~ m{^(.*)/} : $cwd } my %own = map { s{/[^/]*$}{}r => 1 } @given;
+  @env = map { "$_/.env" } keys %{{ %own, $dir => 1, $cwd => 1 }} unless @env; for (@env) { my $s = secret($_); block('compose', $s) if $s && $s->{exists} }
+  my $ok = 1; my %seen; compose_file($_, $dir, \%seen) or $ok = 0 for @given; $unsure->() unless $ok || @bad;
+});
+
 # --- the tools ------------------------------------------------------------------------------------
 $tool{Read} = sub { my $s = secret(full($_[0]{file_path} // '')); block('read', $s) if $s };
 $tool{Edit} = sub { my $s = secret(full($_[0]{file_path} // '')); block('replace', $s) if $s };
@@ -642,7 +915,7 @@ $tool{PowerShell} = sub { judge_ps($_[0]{command} // '') };
 
 sub hook {
   my $in = json(do { local $/; <STDIN> } // ''); my $do = $tool{$in->{tool_name} // ''} or return print 'PASS';
-  $cwd = posix($in->{cwd} || Cwd::getcwd()); $home = posix($home); my $i = $in->{tool_input}; $do->(ref $i eq 'HASH' ? $i : {}, $in);
+  $cwd = posix($in->{cwd} || Cwd::getcwd()); $session_cwd = $cwd; $home = posix($home); my $i = $in->{tool_input}; $do->(ref $i eq 'HASH' ? $i : {}, $in);
   if ($prints) { block('load', $_) for @loaded }
   answer();
 }
