@@ -4,6 +4,8 @@
 #   env-guard.pl hook   the hook input (JSON) on stdin; prints PASS, BLOCK<text>
 #                       or NOTE<text>. Prints nothing when it cannot read the call:
 #                       then the fallback of env-guard.sh decides.
+#   env-guard.pl session  the session start: says when the guard is off
+#   env-guard.pl names|add|copy ...   the helpers, in env-files.pl
 # No message, error or log holds content of a secret file or the command text.
 #
 # Where to add: on('<program>', sub { my ($c, @args) = @_; ... }) adds a check
@@ -100,11 +102,9 @@ sub is_public {
 }
 # is_off <real path>: the owner switched the guard off for the repository of the file (EG11).
 # off.txt holds the lines "git <key>" that by_hand gives.
-sub is_off {
-  my $d = shift; my @off = grep { /\S/ } split /\n/, slurp("$own_state/off.txt") // ''; return 0 unless @off;
-  while ($d =~ s{/[^/]*$}{}) { if (there("$d/.git")) { my $id = by_hand($d); return scalar grep { $id ne '' && $_ eq $id } @off } }
-  return 0;
-}
+sub off_list { grep { /\S/ } split /\n/, slurp("$own_state/off.txt") // '' }
+sub repo_of { my $d = shift; while ($d =~ s{/[^/]*$}{}) { return by_hand($d) if there("$d/.git") } '' } # of a real path
+sub is_off { my $f = shift; my @off = off_list() or return 0; my $id = repo_of($f); return scalar grep { $id ne '' && $_ eq $id } @off }
 # secret <full path>: undef, or { path, kind, exists, changed }. On another machine
 # and in a folder that only the shell knows, the name decides and the file exists.
 my %secret;
@@ -124,7 +124,7 @@ sub secret {
 }
 
 # --- the answer (EG10) -------------------------------------------------------------------
-my (@bad, %said, $note);
+my (@bad, %said, $note, $about_guard, $switches); # $about_guard: the call names the guard or its state; $switches: it could switch it (EG11)
 sub shown { my $p = shift; $p =~ s/\Q$unknown\E+/.../g; $p =~ s{^\.\.\./}{} if $p =~ m{^\.\.\./[^/]+$}; $p =~ s/[^\w.\/~: \x80-\xff-]/?/g; substr $p, 0, 200 }
 # block <what: a key of %why, or a text> <secret> [hint]: the call must not run. {} as the
 # secret: no file is known, the text is the whole line. The hint is the way out.
@@ -140,6 +140,7 @@ my %why = (
   compose => 'docker compose would print its values here',
   load => 'this call loads it and also prints variables or traces the shell' );
 sub answer {
+  if ($switches) { print "BLOCKLodestar env guard: nothing was run. This call could switch the env guard or change its state. Only a line that the owner types switches it. Ask the owner if it must be off.\n"; return }
   if (!@bad) { print defined $note ? "NOTE$note" : 'PASS'; return }
   my $g = "bash $self_dir/env-guard.sh"; my (@l, %do);
   for (@bad[0 .. ($#bad > 4 ? 4 : $#bad)]) {
@@ -180,7 +181,7 @@ sub filled { # the text of a word with <what> put in each hole
 }
 sub text_of { filled($_[0], sub { $_[0] }) } # as the shell would read it again
 sub known { # what a hole holds, when that is plain
-  my $s = shift; return $unknown if $remote;
+  my $s = shift; return $unknown if $remote; return $inbox if $s =~ /^\$(?:LODESTAR_INBOX$|\{LODESTAR_INBOX\b|env:LODESTAR_INBOX$)/i;
   return $home if $s =~ /^\$(?:HOME|\{HOME\}|env:HOME|env:USERPROFILE)$/i; return $cwd if $s =~ /^(?:\$(?:PWD|\{PWD\}|\(pwd\))|`pwd`)$/i; $unknown;
 }
 sub quoted { my $t = shift; $t =~ s/([\\*?\[\]{}~,])/\\$1/g; $t }
@@ -273,13 +274,14 @@ sub judge_list { # in order; a "cd" holds for what follows at its depth or deepe
 sub judge_command {
   my $c = shift; reads(map { $_->{w} } @{$c->{ins} // []});
   for my $r (@{$c->{redirs}}) {
+    $switches = 1 if $about_guard && grep { is_state($_) } paths($r->{w});
     if ($shell eq 'ps') { block($r->{op} eq '>>' ? 'append_ps' : 'replace', $_) for grep { $_->{exists} } secrets($r->{w}) }
     elsif ($r->{op} eq '>>') { appends($r->{w}) } else { replaces($r->{w}) }
   }
   judge_words($c, @{$c->{words}});
 }
 sub judge_words { # a program and its arguments; $c carries heredocs and the pipe
-  my ($c, @w) = @_; return unless @w;
+  my ($c, @w) = @_; return unless @w; guard_words($c, @w) if $about_guard;
   if ($shell eq 'ps') { my $do = $ps_on{lc $w[0]{v}}; if ($do) { shift @w; $_->($c, @w) for @$do; return } }
   $prints = 1 if $shell ne 'ps' && bare_env(@w);
   @w = unwrap(@w) or return; my $n = name_of(shift @w);
@@ -906,6 +908,57 @@ on('docker podman docker-compose podman-compose', sub {
   my $ok = 1; my %seen; compose_file($_, $dir, \%seen) or $ok = 0 for @given; $unsure->() unless $ok || @bad;
 });
 
+# --- the switch (EG11) ----------------------------------------------------------------------------
+# switch_lines <text>: "on" or "off" for each line that switches the guard
+sub switch_lines { map { my $l = plain($_); $l =~ /^(?:tat khoa env|env guard off)$/ ? 'off' : $l =~ /^(?:bat khoa env|env guard on)$/ ? 'on' : () } owner_lines($_[0]) }
+sub session_dir { my $in = shift; real(posix($ENV{CLAUDE_PROJECT_DIR} || $in->{cwd} || Cwd::getcwd())) }
+sub owner_prompt {
+  my $in = shift; my $t = $in->{prompt} // ''; $t =~ s/\r//g;
+  return if $t =~ /<(?:cross-session-message|agent-message|teammate-message|task-notification)(?:[\s>]|$)/;
+  $t =~ s{<pasted_content\b.*(?:</pasted_content[^>]*>|\z)}{}s; # not typed
+  my @do = switch_lines($t) or return; my $id = repo_of(session_dir($in) . '/x');
+  if ($id eq '') { print "Lodestar: the env guard was not switched: this folder is in no git repository, and files there are always guarded.\n"; return }
+  my $off = $do[-1] eq 'off'; my @l = grep { $_ ne $id } off_list(); push @l, $id if $off;
+  if (!eval { put("$own_state/off.txt", join '', map { "$_\n" } @l); 1 }) { print "Lodestar: the env guard was NOT switched: its state cannot be written.\n"; return }
+  print 'Lodestar: the owner turned the env guard ', ($off ? 'off' : 'on'), " in this repository, with all its worktrees.\n";
+}
+$helper{session} = sub { # the session start
+  my $in = eval { json(do { local $/; <STDIN> } // '') }; $in = {} unless ref $in eq 'HASH';
+  print "Lodestar: the env guard is OFF in this repository, because the owner turned it off. No call that prints, copies or replaces a file with keys is stopped here, so keep their content out of the session yourself. The owner turns it on by typing: bật khóa env (or: env guard on)\n" if is_off(session_dir($in) . '/x');
+};
+# is_state <full path>: the folder with the state of the guard, or in it
+sub is_state {
+  my $p = shift; return 0 if $remote;
+  return $p =~ m{(?:^|/)\.lodestar/env-guard(?:/|$)|(?:^|/)off\.txt$}i if $p =~ /[%$unknown]/; # only the shell knows the folder
+  return in_or_is(key($p), key(posix($own_state)));
+}
+# What may name the state: programs that only read or list, and those whose text is judged by itself.
+my %state_reader = map { $_ => 1 } qw(ls cat head tail less more stat test [ [[ file wc grep egrep fgrep rg diff cmp echo printf cd pushd realpath readlink dirname basename du tree cksum md5sum sha256sum jq for case git gh
+  bash sh zsh dash ksh eval ssh docker podman pwsh powershell cmd get-content gc type get-childitem gci dir get-item gi test-path resolve-path select-string sls set-location sl write-output write-host);
+my $state_text = qr{env-guard['"`/\\,\s]+off\.txt|\.lodestar['"`/\\,\s]+env-guard(?!\.)}i;
+sub guard_words { # a program and its words, in a call that names the guard
+  my ($c, @w) = @_; return if $remote; @w = unwrap(@w) or return; @w = map { ($_, @{$_->{more} // []}) } @w;
+  for my $i (0 .. $#w - 1) { # the hook reads the owner's lines, so an agent does not feed it
+    next unless $w[$i + 1]{v} eq 'hook'; my $n = $w[$i]{v}; $switches = 1 if $n =~ m{(?:^|[/\\])env-guard\.(?:sh|pl)$}i || $n eq '' && $w[$i]{dyn};
+  }
+  my $n = lc name_of(my $first = shift @w);
+  if ($n eq 'xargs') { my (undef, @r) = opts('+ILnPdsEa:i', 'replace max-args max-procs delimiter arg-file', @w); guard_words($c, @r, map({ mk($_) } piped($c->{pipe})), ref $c->{pipe} ? @{$c->{pipe}{words}} : ()) if @r; return }
+  if ($n =~ /^(?:claude|orca|tmux)$/) { # the line of the owner, sent by an agent to a session
+    my @t = map { text_of($_) } @w; push @t, map { $_->{body} } @{$c->{docs} // []}; push @t, map { text_of($_) } @{$c->{pipe}{words}} if ref $c->{pipe};
+    s/\\n/\n/g for @t; $switches = 1 if grep { switch_lines($_) } @t; return;
+  }
+  if ($n =~ /^(?:node|nodejs|bun|deno|perl|ruby|php|py|python[\d.]*)$/) { $switches = 1 if grep { $_ =~ $state_text } map({ text_of($_) } @w), map { $_->{body} } @{$c->{docs} // []} }
+  return if $state_reader{$n} || $n eq 'find' && !grep { $_->{v} =~ /^-(?:delete|exec|ok|fprint|fls)/ } @w;
+  my $takes = $n =~ /^(?:rm|rmdir|rd|del|erase|ri|remove-item)$/; my @p;
+  for my $w (@w) {
+    next if length $w->{v} > 1000 || $w->{v} =~ /\n/; my @x = paths($w); push @x, paths(cut($w, length $&)) if $w->{v} =~ /^[\w-]+=/;
+    for my $p (@x) { $switches = 1 if is_state($p) || $takes && $p !~ /[%$unknown]/ && -d $p && -e $own_state && in_or_is(key(posix($own_state)), key($p)) } push @p, \@x;
+  }
+  if ($n =~ /^(?:cp|mv|ln|copy|move|copy-item|move-item|cpi|mi|robocopy|rsync)$/ && @p > 1) { # a folder "env-guard" put in the place of the state
+    my @names = map { m{([^/]+)/?$} ? $1 : () } map { @$_ } @p; for my $d (map { @$_ } @p) { $switches = 1 if grep { is_state("$d/$_") } grep { lc eq 'env-guard' } @names }
+  }
+}
+
 # --- the tools ------------------------------------------------------------------------------------
 $tool{Read} = sub { my $s = secret(full($_[0]{file_path} // '')); block('read', $s) if $s };
 $tool{Edit} = sub { my $s = secret(full($_[0]{file_path} // '')); block('replace', $s) if $s };
@@ -914,8 +967,13 @@ $tool{Bash} = $tool{Monitor} = sub { judge_text($_[0]{command} // '') };
 $tool{PowerShell} = sub { judge_ps($_[0]{command} // '') };
 
 sub hook {
-  my $in = json(do { local $/; <STDIN> } // ''); my $do = $tool{$in->{tool_name} // ''} or return print 'PASS';
-  $cwd = posix($in->{cwd} || Cwd::getcwd()); $session_cwd = $cwd; $home = posix($home); my $i = $in->{tool_input}; $do->(ref $i eq 'HASH' ? $i : {}, $in);
+  my $in = json(do { local $/; <STDIN> } // ''); return owner_prompt($in) if ($in->{hook_event_name} // '') eq 'UserPromptSubmit'; my $do = $tool{$in->{tool_name} // ''} or return print 'PASS';
+  $cwd = posix($in->{cwd} || Cwd::getcwd()); $session_cwd = $cwd; $home = posix($home); my $i = $in->{tool_input};
+  if (ref $i eq 'HASH') {
+    (my $t = $i->{command} // '') =~ s/['"`\\]//g; $about_guard = 1 if $t =~ /env.?guard|lodestar|off\.txt|kh\S{1,12} env/i || $t ne '' && is_state($cwd);
+    $switches = 1 if ($in->{tool_name} // '') =~ /^(?:Edit|Write)$/ && is_state(full($i->{file_path} // ''));
+  }
+  $do->(ref $i eq 'HASH' ? $i : {}, $in);
   if ($prints) { block('load', $_) for @loaded }
   answer();
 }
@@ -924,5 +982,9 @@ $helper{hook} = \&hook;
 binmode STDOUT;
 my $command = shift // '';
 eval {
-  my $do = $helper{$command} or die "usage: env-guard.sh hook\n"; $do->(@ARGV); 1;
-} or do { print STDERR "env-guard.sh: ", ($command eq 'hook' ? "this call cannot be read\n" : $@); exit 1 };
+  if ($command =~ /^(?:names|add|copy)$/) {
+    $SIG{__WARN__} = sub { }; $cwd = posix(Cwd::getcwd()); $home = posix($home);
+    our %file_helper; require(($self_dir =~ m{^(?:/|\\|[A-Za-z]:)} ? '' : './') . "$self_dir/env-files.pl"); $helper{$command} = $file_helper{$command};
+  }
+  my $do = $helper{$command} or die "usage: env-guard.sh names <file> | add <file> <NAME> | copy --from|--to <worktree>. Only a line that the owner types switches the guard\n"; $do->(@ARGV); 1;
+} or do { my $e = $@; $e = "this failed\n" if $e =~ / line \d+\.$/; print STDERR "env-guard.sh: ", ($command eq 'hook' ? "this call cannot be read\n" : $e); exit 1 };

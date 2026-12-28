@@ -2,9 +2,16 @@
 # Env guard: stops an agent's call that would print, copy or lose a file that
 # holds keys (.env, *.key, ...). For mistakes, not against an agent that hides a
 # read. Criteria: plans/active/env-guard.md.
-#   env-guard.sh hook   PreToolUse and UserPromptSubmit hook (install.sh)
+#   env-guard.sh hook      PreToolUse and UserPromptSubmit hook (install.sh)
+#   env-guard.sh session   SessionStart hook: says when the guard is off here
+#   env-guard.sh names <file>        the variables of an environment file: set or empty
+#   env-guard.sh add <file> <NAME>   an empty variable for the owner to fill in
+#   env-guard.sh copy --from|--to <worktree>   environment files of another worktree
+# Only a line that the owner types switches it: "tắt khóa env" (env guard off),
+# "bật khóa env" (env guard on).
 # env-guard.pl reads the calls. This file decides fast, without starting a
 # program, for what cannot concern a secret file.
+if [ "${1:-}" = session ] && { [ "${LODESTAR_SKIP_HOOKS:-}" = 1 ] || [ ! -s "${LODESTAR_INBOX:-${HOME:-}/.lodestar}/env-guard/off.txt" ]; }; then exit 0; fi # on everywhere
 case ${1:-} in
   hook) ;;
   *) case ${BASH_SOURCE[0]} in */*|*\\*) exec perl "${BASH_SOURCE[0]%[/\\]*}/env-guard.pl" "$@" ;; *) exec perl ./env-guard.pl "$@" ;; esac ;;
@@ -32,6 +39,7 @@ closer="lodestar|env-guard|vercel.*pull|${word}(rg|xargs)[[:space:]]|grep.*[[:sp
 closer="$closer|${word}git[[:space:]].*(diff|show|log|stash|clean|worktree)|compose.*(config|convert)"
 closer="$closer|${word}(rm|rmdir|rd|del|erase|ri|remove-item)[[:space:]].*[[:space:]][-/][a-z]*[rs]|-delete"
 closer="$closer|${word}(get-childitem|gci|ls|dir)([[:space:]].*)?[|].*${word}(select-string|sls|get-content|gc|cat|type|copy-item|cpi|cp|move-item|mi|mv|remove-item|ri|rm|del)"
+closer="$closer|env.guard|off\.txt|kh[^[:space:]]{1,12} env" # the switch (EG11)
 reader="${word}(cat|tac|nl|bat|less|more|head|tail|[ef]?grep|rg|findstr|sed|g?awk|cut|sort|diff|strings|base64|xxd|od|hexdump|jq|yq|cp|mv|tee|truncate|curl|scp|get-content|gc|type|select-string|sls|copy-item|move-item|copy|move|cpi|mi|set-content|add-content|clear-content|out-file|sc|ac|clc|rm|unlink|shred|del|erase|ri|remove-item|source|\.)[[:space:]]|[<>]"
 
 # plain <JSON text>: sets text, without quotes, escapes and the expressions
@@ -139,7 +147,11 @@ ask() { # the full check; the answer must come within 10 seconds
 }
 
 [ -n "$in" ] || note 'no input came from the runtime'
-case $in in *'"hook_event_name":"UserPromptSubmit"'*|*'"hook_event_name": "UserPromptSubmit"'*) exit 0 ;; esac # the owner's lines (EG11)
+case $in in *'"hook_event_name":"UserPromptSubmit"'*|*'"hook_event_name": "UserPromptSubmit"'*) # the owner's lines (EG11)
+  [[ $in == *env* ]] || exit 0
+  printf '%s' "$in" | perl "$here/env-guard.pl" hook 2>/dev/null || echo 'Lodestar: the env guard could not read this message. If it was to switch the guard, nothing was switched.'
+  exit 0 ;;
+esac
 
 # The end of the input: a cut one does not close its object.
 end=${in:${#in}<20?0:${#in}-20}
@@ -157,7 +169,7 @@ case $tool in
     path=${path//\\\\//}
     [[ $path != *\\* ]] || ask # a quote or another sign in the name
     short='~[0-9]'
-    if [[ $path =~ $names || $path =~ $short ]] || [ -L "$path" ]; then ask; fi
+    if [[ $path =~ $names || $path =~ $short || $path =~ env-guard/|off\.txt ]] || [ -L "$path" ]; then ask; fi
     exit 0 ;;
   Grep)
     [[ $in =~ \"output_mode\":\ ?\"content\" ]] || exit 0
