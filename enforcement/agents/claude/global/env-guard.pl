@@ -4,6 +4,8 @@
 #   env-guard.pl hook   the hook input (JSON) on stdin; prints PASS, BLOCK<text>
 #                       or NOTE<text>. Prints nothing when it cannot read the call:
 #                       then the fallback of env-guard.sh decides.
+#   env-guard.pl session  the session start: says when the guard is off
+#   env-guard.pl names|add|copy ...   the helpers, in env-files.pl
 # No message, error or log holds content of a secret file or the command text.
 #
 # Where to add: on('<program>', sub { my ($c, @args) = @_; ... }) adds a check
@@ -651,5 +653,9 @@ $helper{hook} = \&hook;
 binmode STDOUT;
 my $command = shift // '';
 eval {
-  my $do = $helper{$command} or die "usage: env-guard.sh hook\n"; $do->(@ARGV); 1;
-} or do { print STDERR "env-guard.sh: ", ($command eq 'hook' ? "this call cannot be read\n" : $@); exit 1 };
+  if ($command =~ /^(?:names|add|copy)$/) {
+    $SIG{__WARN__} = sub { }; $cwd = posix(Cwd::getcwd()); $home = posix($home);
+    our %file_helper; require(($self_dir =~ m{^(?:/|\\|[A-Za-z]:)} ? '' : './') . "$self_dir/env-files.pl"); $helper{$command} = $file_helper{$command};
+  }
+  my $do = $helper{$command} or die "usage: env-guard.sh names <file> | add <file> <NAME> | copy --from|--to <worktree>. Only a line that the owner types switches the guard\n"; $do->(@ARGV); 1;
+} or do { my $e = $@; $e = "this failed\n" if $e =~ / line \d+\.$/; print STDERR "env-guard.sh: ", ($command eq 'hook' ? "this call cannot be read\n" : $e); exit 1 };
