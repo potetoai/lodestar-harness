@@ -17,71 +17,98 @@ out of reach in `key-keeper.md`.
 
 ## 2. Design
 
-`env-guard.sh`, a global PreToolUse hook next to `delete-guard.sh`, with its own
-entry in `install.sh`: the entry of the delete guard does not cover Read and Grep.
-The same script has the helper commands for the owner's normal work.
+`env-guard.sh`, a global hook next to `delete-guard.sh`, with its own entries in
+`install.sh`: the entry of the delete guard does not cover Read and Grep. The
+same script has the helper commands for normal work with these files.
 
-**Secret files**, matched without letter case, by name, through links and in
-each Windows path form:
+**Environment files**: `.env`, `.env.<name>`, `<name>.env`, `.envrc`, `.dev.vars`,
+`.dev.vars.<name>`. One that git tracks counts as public: its content is already
+in the repository.
 
-- `.env`, `.env.<name>`, `<name>.env`, `.envrc`, `.dev.vars`, `.dev.vars.<name>`;
-- `*.key`, `*.p8`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.pem`, `id_rsa`,
-  `id_ed25519`, `id_ecdsa`;
-- `.pgpass`, `.git-credentials`, `.netrc`, `service-account*.json`.
+**Key files**: `*.key`, `*.p8`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa`,
+`id_dsa`, `id_ecdsa`, `id_ed25519`, `.pgpass`, `.git-credentials`, `.netrc`,
+`.aws/credentials`, `service-account*.json`, and a `*.pem` that holds a
+`PRIVATE KEY` header (one that is not on this machine counts too).
 
-Not secret: names that end in `.example`, `.sample` or `.template`, and `*.pub`.
+Both kinds are **secret files**. They match without letter case, through links and
+in each Windows path form. Not secret: names that end in `.example`, `.sample` or
+`.template`, `*.pub`, and everything under `node_modules`, `.venv` and `.git`.
 
-**Knowingly not covered**: a name built in a variable, a script file that reads
-the file, a program that prints its own environment, `.npmrc` (mostly plain
-settings), Codex.
+**Knowingly not covered**: a name built in a variable, a script file or program
+that reads the file or prints its own environment, `.npmrc`, tools of MCP
+servers, a file the owner attaches with `@`, Codex.
 
 ## Acceptance criteria
 
 - EG1. Read and Edit on a secret file are blocked, and so is Write on one that
-  exists (it is gitignored, so its keys would be lost). Write of a new one passes.
-- EG2. A Bash, PowerShell or Monitor call is blocked when a secret file is the input
-  of: `cat`, `tac`, `less`, `more`, `head`, `tail`, `grep`, `rg`, `sed`, `awk`,
-  `cut`, `sort`, `diff`, `strings`, `base64`, `xxd`, `od`, `jq`, `tee`, `cp`, `mv`,
-  `source`, `.`, `curl`, `scp`; `Get-Content`, `gc`, `type`, `Select-String`,
-  `Copy-Item`; `git diff --no-index`, `git show <rev>:<file>`; an input redirect;
-  `find -exec` or `xargs` with one of these; or inline code (`node -e`,
-  `python -c`, a heredoc to an interpreter) that names the file. Quotes, a full path, a
-  wildcard that matches a secret file, and a `cd` before it change nothing.
-  `docker compose config` is blocked in a folder with a secret file.
-- EG3. A search with the Grep tool or a recursive shell search is blocked only when it
-  would print lines of a secret file: ignore rules, hidden files, globs, and modes
-  that print only names or counts are taken into account. The message
-  gives the option that leaves the file out.
-- EG4. These pass: listing names, `git status`, `git check-ignore`, `test -f`; programs
-  that load the file themselves (`make`, `node --env-file`, a test run); `cp
-  .env.example .env` when `.env` does not exist; `grep .env .gitignore`; `echo .env >>
-  .gitignore`; a commit message, PR text or document that only mentions the name.
-- EG5. `env-guard.sh names <file>` prints each valid variable name at the start of an
-  assignment and "set" or "empty". Any other line, a commented-out assignment and
-  the inside of a multi-line value give only a count. No value, part of one or
-  length is ever printed, also with CRLF, a BOM, `export`, or an unclosed quote.
-- EG6. `env-guard.sh add <file> <NAME>` adds an empty variable for the owner to fill in;
-  a name that is there already changes nothing. `env-guard.sh copy <worktree>` gives
-  another worktree of the same repository the secret files of this one, only where
-  git ignores them there, and never replaces a file. Neither prints a value.
-- EG7. The block message names the file and what to do instead, and holds no content of it.
-- EG8. After install the guard is on in every project. Only a line the owner types turns
-  it off or on, for one project; the message and the session start say when it is off.
-- EG9. When the guard cannot check a call (a tool is missing, a time limit, cut input), it
-  blocks a call that names a secret file and passes any other with a visible note.
-- EG10. After install, and after an upgrade of an older install, Read, Grep, Edit, Write,
-  Bash, PowerShell and Monitor reach the guard, the entries of other hooks are
-  unchanged, and a second run changes nothing.
-- EG11. On the owner's machine the median of 50 calls is at most 100 ms for a call that
+  exists. Write of a new one passes.
+- EG2. Reading. A Bash, PowerShell or Monitor call is blocked when a secret file is the
+  input of one of these: `cat`, `tac`, `nl`, `bat`, `less`, `more`, `head`, `tail`,
+  `grep`, `rg`, `findstr`, `sed`, `awk`, `cut`, `sort`, `diff`, `strings`, `base64`,
+  `xxd`, `od`, `hexdump`, `jq`, `yq`, `cp`, `mv`; `Get-Content`, `gc`, `type`,
+  `Select-String`, `sls`, `Copy-Item`, `Move-Item`, `ReadAllText`; `git diff --no-index`,
+  `git show <rev>:<file>`; an input redirect; inline code (`node -e`, `python -c`,
+  `perl -e`, `ruby -e`, a heredoc to an interpreter) that names the file; `curl` and
+  `scp` when the file is the content sent. The same holds inside `bash -c`, `sh -c`,
+  `pwsh -Command`, `cmd /c`, `ssh`, `docker exec`, `find -exec` and `xargs`, and with
+  quotes, a full path, a `cd` before it, or a wildcard that matches a secret file.
+  The name decides, also when the file is not found on this machine.
+- EG3. Replacing. A call that would replace or edit in place an existing secret file is
+  blocked: `>`, `tee` without `-a`, the target of `cp` and `mv`, `sed -i`,
+  `Set-Content`, `Out-File`. Adding with `>>` passes.
+- EG4. Searching. The Grep tool, a recursive shell search and `git grep --no-index` or
+  `--untracked` are blocked only when they would search the content of a secret file
+  and print lines: ignore rules, hidden files, globs, and modes that print only names or
+  counts are taken into account. The message gives the option that leaves the file out.
+- EG5. These pass: listing names, `git status`, `git check-ignore`, `test -f`, the guard's
+  own helpers; `rm` (the delete guard judges it); programs that load the file
+  themselves (`make`, `node --env-file`, a test run); `source` and `.` when no command
+  in the call prints variables (`env`, `printenv`, `set` or `export` or `declare` that
+  list, `echo` or `printf` of a variable); a key used to sign in (`ssh -i`, `scp -i`,
+  `curl --key`); `cp .env.example .env` when `.env` does not exist; `grep .env
+  .gitignore`; the expressions `process.env`, `process.env.PORT` and `import.meta.env`; a
+  commit message, PR text or document that only mentions a name.
+- EG6. `docker compose config` is blocked where an environment file would be read (in the
+  folder or by `--env-file`); its forms that print no values (`-q`, `--services`) pass.
+- EG7. `env-guard.sh names <file>` takes only environment files. It prints each valid
+  variable name at the start of an assignment and "set" or "empty" (`A=`, `A=""`,
+  `A=''` and `A= # note` are empty). Commented-out assignments give only a count. From a
+  line that is no assignment, comment or blank, a `-----BEGIN` line or an unclosed
+  quote on, the rest of the file gives only a count. No value, part of one or length
+  is ever printed, also with CRLF, a BOM, `export`, or a last key line that ends in `=`.
+- EG8. `env-guard.sh add <file> <NAME>` adds an empty variable for the owner to fill in. Every
+  byte that is there stays; a missing line break at the end is added first, in the
+  file's own style. It refuses an unclosed quote, a file that does not exist, and one
+  that git does not ignore. A name that is there already changes nothing.
+- EG9. `env-guard.sh copy --from <worktree>` or `--to <worktree>` copies the environment files
+  between two worktrees of one repository, only where git ignores them at the target.
+  It never replaces a file and prints only names.
+- EG10. The block message names the file and what to do instead, and holds no content of it.
+- EG11. After install the guard is on in every project. Only a line the owner types, "tắt khóa
+  env" or "bật khóa env" ("env guard off", "env guard on"), switches it, for one
+  repository with all its worktrees. A command or edit by the agent that would switch it
+  is refused. Each session start says when it is off.
+- EG12. When the guard cannot check a call (a tool is missing, cut input, its own limit of 10
+  seconds, which lies below the hook's), it blocks a call that names a secret file, a
+  recursive search that prints lines, and a reading command with a wildcard. It passes
+  any other with a visible note.
+- EG13. After install, and after an upgrade of an older install, Read, Grep, Edit, Write,
+  Bash, PowerShell, Monitor, the owner's lines and the session start reach the guard. An entry at an
+  old path is replaced, the entries of other hooks are unchanged, and a second run
+  changes nothing.
+- EG14. On the owner's machine the median of 50 calls is at most 100 ms for a call that
   does not concern the guard (a bare Bash start took 26 ms), and at most 1 s for one
   that does, in a project with `node_modules`. Measured before merge.
-- EG12. `doctor.sh` fails when git tracks a secret environment file (the first line of the
-  list), not only one named exactly `.env`.
+- EG15. `doctor.sh` fails when git tracks `.env`, `.env.local`, `.env.<name>.local`, `.dev.vars` or
+  `.dev.vars.<name>`, and warns on any other tracked environment file (some projects keep
+  public settings there).
 
 ## Steps
 
 1. Critic, owner's approval of the criteria.
-2. Tests, build, review with the security checklist, PR.
+2. Tests, build, review with the security checklist, PR. Docs in the same PR: check A6
+   in `rules/enforcement.md`, `enforcement/README.md`, one line on the helpers in the
+   global `CLAUDE.md`.
 3. After the merge: install for each profile, a live check in one project with a
    made-up key.
 
@@ -98,6 +125,19 @@ settings), Codex.
 - MAJOR: 50 ms had no data. Fixed: EG11.
 - MINOR: `doctor.sh` misses `.env.production`. Fixed: EG12.
 
+- Run 2 (full, 2026-12-28; the criteria were EG1 to EG12 then, the new numbers stand below): not read: delete-guard.pl, the tests, lodestar-lib.sh; nothing timed; consuming projects not searched.
+- BLOCKER: shell overwrites of an existing file pass. Fixed: EG3.
+- BLOCKER: `names` can print the last line of a key as a name. Fixed: EG7.
+- BLOCKER: `add` can join the last value. Fixed: EG8.
+- MAJOR: a search or wildcard that cannot be checked passes. Fixed: EG12.
+- MAJOR: a walk through `node_modules` breaks the time limit. Fixed: section 2 leaves it out.
+- MAJOR: `process.env` looks like a file. Fixed: EG5.
+- MAJOR: the switch needs two more hook events. Fixed: EG13.
+- MAJOR: committed public env files. Fixed: section 2 (tracked is public), EG15.
+- MAJOR: `source` blocked without a replacement; keys used to sign in. Fixed: EG5, EG2.
+- MAJOR: wrappers and more readers missing. Fixed: EG2.
+- MINOR: search wording, helpers and `rm`, quiet compose forms, "empty", `copy` direction, the switch lines, more names, public certificates, docs step. Fixed: EG4, EG5, EG6, EG7, EG9, EG11, section 2, step 2.
+
 ## Decision log
 
 | Date | Decision |
@@ -108,4 +148,4 @@ settings), Codex.
 
 | Date | Step |
 |---|---|
-| 2026-12-28 | Draft, critic run 1, criteria rewritten. |
+| 2026-12-28 | Draft, critic runs 1 and 2, criteria rewritten after each. |
