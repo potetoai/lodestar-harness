@@ -205,3 +205,4 @@ servers, a file the owner attaches with `@`, Codex.
 | Date | Step |
 |---|---|
 | 2026-12-28 | Four critic runs; the owner approved the criteria with all fixes, which are in. |
+| 2026-12-28 | Failing tests written (`enforcement/test-env-guard.sh`, second half in `-2.sh`); nothing built yet. |
