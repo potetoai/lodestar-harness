@@ -170,6 +170,18 @@ servers, a file the owner attaches with `@`, Codex.
 - MINOR: EG12 also blocks the value-printing forms of `docker compose config`. Left to the owner (run limit); the owner asked for the fix on 2026-12-28: fixed.
 - MINOR: EG3, EG5: `cp -n` passes. Left to the owner (run limit); the owner asked for the fix on 2026-12-28: fixed.
 - MINOR: the answers to run 1 use the numbers of the EG1 to EG12 version. Fixed: noted here.
+- Run 4 (narrowed, 2026-12-28, on the owner's fixes; 8 of 15 criteria changed): not read: most of delete-guard.pl, the tests, consuming projects; nothing run or timed.
+- BLOCKER: EG3: where the delete guard is off, deleting a folder or `git worktree remove` still takes the `.env` inside. Fix: block it when the folder holds a secret file, unless the main worktree has an identical copy. Left to the owner (run limit).
+- MAJOR: EG12: `git clean -x` or `-X` and recursive deletes pass when the guard cannot check. Fix: block them there, where the delete guard is off. Left to the owner (run limit).
+- MAJOR: section 2, EG2: `git diff`, `git diff --cached`, `git show`, `git log -p` and `git stash show -p` print a changed tracked secret file. Fix: block when their output would include one; names and counts pass; the message gives `-- . ':!<file>'`. Left to the owner (run limit).
+- MAJOR: EG5: combined trace options (`set -ex`, `set -euxo pipefail`, `bash -ex`). Fix: any option group with `x` or `v`; `set -a`, `set -e` and `set -euo pipefail` pass. Left to the owner (run limit).
+- MAJOR: EG3 misses `New-Item -Force`, `Clear-Content`, `Tee-Object` without `-Append`, `truncate`, `curl -o`, `wget -O`, `vercel env pull <file>`. Fix: add them. Left to the owner (run limit).
+- MINOR: EG3: "delete guard is off" means the delete guard's own test (session or current folder), not the file's repository. For the build, with a two-repository test. Left to the owner (run limit).
+- MINOR: section 2: compare with the committed file after git's own line-end conversion. For the build, tested with `autocrlf=true`. Left to the owner (run limit).
+- MINOR: section 2: a public file counts as secret from its first edit until the commit. The message says so. Left to the owner (run limit).
+- MINOR: EG2: a quoted path with a variable or `<` in front counts. Left to the owner (run limit).
+- MINOR: EG6: `docker-compose config` and `docker compose convert` count too. Left to the owner (run limit).
+- MINOR: EG7: a name followed by only `==` is never an assignment, whatever its case. Left to the owner (run limit).
 
 ## Decision log
 
