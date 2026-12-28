@@ -43,7 +43,9 @@ Programs that load the file themselves (`make`, `node`, a test run) still work.
   owner. This includes function deploys: deployed code can read the secrets
   and data of its project, so a deploy is as strong as a key.
 - An approval must come from a channel the agent cannot write to. A file in
-  the user's profile or a line in the chat log does not qualify.
+  the user's profile or a line in the chat log does not qualify. The channel is
+  a Telegram bot whose token only the keeper holds. Its message names the project,
+  the job and a short summary, and has a yes and a no button. It holds no key.
 
 ### What Part B needs from the machine
 
@@ -105,8 +107,6 @@ Part B:
 
 ## 4. Open points
 
-- Approval channel for KS12: a Telegram bot whose token only the keeper holds
-  (recommended: works from a phone, the agent cannot answer for the owner).
 - A job that needs Docker may not work from another account. The spike shows it;
   until then such deploys stay an owner step.
 
@@ -119,6 +119,7 @@ None yet.
 | Date | Decision |
 |---|---|
 | 2026-12-28 | The owner wants no key prompt at the PC for each job. So the keeper runs read-only jobs by itself, and only writes to production ask. |
+| 2026-12-28 | Owner: route approved, both parts; approval by Telegram; elevation asks for a password (the owner sets it at step 5). |
 
 ## Progress log
 
