@@ -18,7 +18,7 @@ const run = (exe, ...args) => {
 const no = (name, f) => { report.mustFail[name] = tryIt(f) }
 const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 const task = (...a) => run('schtasks.exe', ...a, '/tn', 'LodestarKeeperSpike')
-const waitFor = (id, ms = 30000) => {
+const waitFor = (id, ms = 10000) => {
   for (const end = Date.now() + ms; Date.now() < end; sleep(20)) {
     try { return JSON.parse(fs.readFileSync(at('outbox', `${id}.json`), 'utf8')) } catch {}
   }
@@ -81,6 +81,6 @@ ask('cut', 'sleep')
 tryIt(() => task('/run'))
 waitFor('cut-started')
 report.info['end a running job'] = tryIt(() => task('/end'))
-report.info['answer after end'] = waitFor('cut', 15000)
+report.info['answer after end'] = waitFor('cut', 8000)
 
 fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2))

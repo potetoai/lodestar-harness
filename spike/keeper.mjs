@@ -35,7 +35,7 @@ const jobs = {
   }),
   sleep: async id => {
     answer(`${id}-started`, { pid: process.pid })
-    await new Promise(r => setTimeout(r, 8000))
+    await new Promise(r => setTimeout(r, 4000))
     return { slept: true }
   },
 }
