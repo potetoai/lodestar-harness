@@ -45,6 +45,7 @@ sub open_quote {
 sub key_line {
   my ($l, $before) = @_; $l =~ s/^\s+|\s+$//g;
   return 1 if $l =~ /^[A-Za-z0-9]+==?$/ && $l =~ /[a-z]/ || $l =~ /^(?:export\s+)?$name_re\s*==$/;
+  return 1 if $l =~ /^\w+=$/ && $l =~ /[a-z]/ && $l =~ /[A-Z]/ && $l =~ /[0-9]/; # base64url has _ too
   # base64 breaks its lines at 64 or 76 signs; what is left may hold no small letter
   return $l =~ /^[A-Z0-9]+=$/ && length($l) % 4 == 0 && $before =~ m{^(?:[A-Za-z0-9+/]{64}|[A-Za-z0-9+/]{76})$} && $before =~ /[^0-9A-Fa-f]/;
 }
