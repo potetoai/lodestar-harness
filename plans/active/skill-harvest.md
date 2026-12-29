@@ -139,6 +139,12 @@ Rating: **Do** · **Check** (measure first, act only if the number says so) ·
 | 46 | LibreUIUX, designer-skills, superdesign | Large design bundles; vendor skill | Ideas 42-44 | **Drop**: too many skills, overlap, vendor-written ranking |
 | 47 | spec-kit, Feature Dev (Anthropic) | Spec-driven development; 7-phase feature workflow with parallel agents | Plans, acceptance criteria, Router workflows | **Covered** |
 | 48 | A consuming project's report `lodestar-no-design-review-step` (`plans/completed/ideas/design-review-step.md`) | Review every change people see: UI code, design tokens, design docs, user-facing text | Idea 24 (phase 3b) checks UI files only; that project added its own rule (its #142) | **Do**, in phase 3b: widen the trigger and add measured checks; no new role or workflow |
+| 49 | pstack (Lauren Tan) create-verification-skill | Per-project file on how to start the app, use it as a user does, and bring back proof, with a short map of its features | Browser tool named in `skills/capabilities.md`; no per-project steps | **Check**: trial in one project, phase 5d |
+| 50 | pstack interrogate | A reviewer finding carries a run that shows the failure (failing test, command output); one without it is marked unproven | Location, problem, why, fix; no proof asked | **Check**: after gate SH-12 and phase 3a, it raises reviewer cost |
+| 51 | pstack correct, model-the-domain | Stop a repeated mistake at the highest level that works: design (one owner, one way), then types, then lint, then a test, docs last; states written as one explicit set, not several booleans | `rules/enforcement.md` section 7 starts at lint | **Do**, phase 3d |
+| 52 | pstack blast-radius | Small diff with high risk: name the one fact that makes it safe and prove it by running code | Blast radius named in `skills/capabilities.md`, no method | **Do**, phase 3d |
+| 53 | Lauren Tan phrase list (property based testing, fuzzing) | Random and broken inputs against a stated property, for parsers, money and data from outside | Edge cases by hand (`rules/testing.md` section 7) | **Do**, phase 3d, high risk only |
+| 54 | pstack (rest) | Router-like `poteto-mode`, model fan-out, auto-merge fleets, 99% comment ban, TLA+ and Lean proofs | Router; runtime dispatch; `rules/coding.md` section 12 | **Drop**: overlap, orchestration, or too heavy |
 
 ## 4. Phases
 
@@ -282,6 +288,18 @@ Done when: merged; a dry run on one recent mobile diff from a consuming project 
 only) shows the checklist output, and a dry run on that project's PR #141 (tokens and
 their usage notes only) shows the trigger fires.
 
+### Phase 3d — Prevention and proof lines (ideas 51-53)
+
+- `rules/enforcement.md` section 7: before the linter step, try design and
+  types (idea 51), in about 4 lines.
+- `skills/investigate.md` or the reviewer's brief: the one-fact proof for a
+  small high-risk diff (idea 52), about 3 lines.
+- `rules/testing.md` section 7: random inputs for high-risk parsing, money and
+  outside data (idea 53), about 3 lines; no new tool is required.
+- One PR, after gate SH-6 is met or stopped, so it stays out of the phase 6 numbers.
+
+Done when: merged.
+
 ### Phase 4 — Repo audit in maintenance (idea 8, only if Q3 is yes)
 
 - `workflows/maintenance.md`: one step that runs the phase 3 pass over the
@@ -359,6 +377,29 @@ Done when: the mobile project reports (the Python trial is closed); results in t
 Done when: merged; a dry run on one mobile project screen (read only) shows the
 handoff and the check classes.
 
+### Phase 5d — Drive-the-app file, trial (idea 49)
+
+Does not wait for gate SH-0: it adds a file in one project and changes no role.
+
+- Here: `skills/drive-app.md` (method and template) and its pointer in
+  `skills/capabilities.md`.
+- The mobile project writes `.ai/drive-app.md` in its own PR, from what its
+  sessions already know, with 3 to 5 features; a step that did not run is marked so.
+- It then uses the file on its next 5 PRs that change what a user sees or
+  does, each time after the tests and the review passed, in a subagent of its
+  own. For each it notes in its plan or handoff: features driven, real bugs
+  found (tests and review had missed them, by that order), the tokens the
+  runtime reports for that subagent, and whether a step of the file was wrong.
+- The result, first line that fits:
+  1. DROP: no such bug in 5 uses, whatever the cost.
+  2. KEEP (offer it to every project with a user interface): 1 or more such
+     bugs, a median under 60k tokens per use, the file wrong in at most 2 uses.
+  3. Anything else: the owner decides on the numbers.
+- Stop: 2027-02-12. With fewer than 5 uses by then, the owner decides.
+
+Done when: the result is in the progress log, and the "on trial" lines in
+`skills/drive-app.md` and `skills/capabilities.md` are removed or the file is.
+
 ### Phase 6 — Measure and close
 
 When gate SH-6 is met, rerun phase 0. Keep a phase if:
@@ -379,7 +420,8 @@ When gate SH-6 is met, rerun phase 0. Keep a phase if:
   owner complaint about PR text length.
 
 Otherwise change or revert, with the number in the decision log. Then move
-this plan to `plans/completed/`, once phase 5c is merged or dropped.
+this plan to `plans/completed/`, once phase 5c is merged or dropped, phase 3d
+is merged and phase 5d has its result.
 
 ## 5. Open questions
 
@@ -424,6 +466,7 @@ this plan to `plans/completed/`, once phase 5c is merged or dropped.
 | 2026-10-27 | — | Review fixes: real start about 11-06, measure phases 1-2 before 3, cost bars, baseline after the release, phase 3 in two PRs |
 | 2026-11-03 | 5b | Skill trial with baseline, KEEP / MODIFY / DROP bars, Python project LSP pre-check, #132 |
 | 2026-11-04 | 3b | Idea 48 (a consuming project's design-review report) rated: folded into phase 3b, #140 |
+| 2026-12-29 | 5d | Ideas 49-54 from pstack and Lauren Tan's talk rated; `skills/drive-app.md` written for the trial |
 
 ## 8. Decision log
 
@@ -444,3 +487,4 @@ this plan to `plans/completed/`, once phase 5c is merged or dropped.
 | 2026-11-03 | Skill trials compare with a no-skill baseline run; only new, correct, actionable findings count; unproven value means DROP; 30k tokens per run cap | Owner's review of #132; a finding the plain model also makes is not the skill's value |
 | 2026-11-03 | Drop idea 45 (pyright LSP) and a `reportOptional*`-only CI step | Owner; 226 noisy errors would enter context after each edit; the 20 Optional errors were all safe, so CI would only make agents add asserts |
 | 2026-11-27 | Phase 3b dry run also replays a consuming project's visual mistakes of 2026-11-23 to 11-25 (text overflow, uneven illustration size, style mismatch, an empty state that was not empty); the checklist must name each | That project logged these in three days, all caught by the owner, not the reviewer; they are the cases the checklist must pass |
+| 2026-12-29 | From pstack take ideas 49-53, no install; idea 49 first, as a trial in the mobile project with KEEP and DROP bars | Owner ("làm đi"); the owner does not read code, so proof from the running app helps most; the file costs upkeep, so it must show a bug tests missed |
