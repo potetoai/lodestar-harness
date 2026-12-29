@@ -179,6 +179,20 @@ and a standard user as the agent; the owner's machine was not needed.
 - A request during a run was queued and answered. Time from request to answer: mostly 0.3 s, in
   one run up to 5 s, the first one 10 s (Windows makes the profile). Memory 36 MB; no process while idle.
 
+Crash experiment (step 3, 2026-12-29, same branch, `spike/crash.ps1`), a worker killed by an administrator:
+
+- The task setting "restart on failure" (1 minute, 3 times) did not start it again in 100 s.
+- A trigger on event 201 with a result other than 0 started it after 1.1 s. It needs the
+  Operational log of the Task Scheduler, which the install must turn on.
+- A second task that holds a pipe to the worker started it after 0.1 s, at the cost of a process
+  while a write runs. Choice: the event trigger; it needs no process.
+- The child and the grandchild, started by Node, were gone at once (last sign of life within
+  0.25 s of the kill). KK17 (e) checks it for the real job programs.
+- Ending the Task Scheduler service, which came back by itself, did not fire a boot trigger, and
+  a runner cannot restart. So the last sentence of KK17 (e) cannot pass in CI as written. Proposal
+  to the owner: CI checks that the task has the boot trigger and starts it by hand; the restart
+  on the owner's machine, already in KK17, proves the trigger.
+
 ## Criteria review
 
 - Run 1 (full, 2026-12-28, as KS8 to KS14 of the common draft): not read: consuming projects, the machine's accounts, provider docs; Windows and Telegram behaviour from knowledge, to confirm in the spike.
@@ -247,3 +261,4 @@ and a standard user as the agent; the owner's machine was not needed.
 | 2026-12-28 | Step 1 (spike) done on a CI runner; KK1, KK5, KK11, KK13, KK16, KK17 revised. |
 | 2026-12-28 | Critic runs 2 and 3; the findings of run 3 wait for the owner. |
 | 2026-12-29 | Fixes of run 3 in the criteria (owner); critic run 4: 2 BLOCKER, 1 MAJOR, 5 MINOR wait for the owner. |
+| 2026-12-29 | Criteria approved; crash experiment done (section 5): event trigger chosen, one open point for KK17 (e). |
