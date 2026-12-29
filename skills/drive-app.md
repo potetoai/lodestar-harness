@@ -25,7 +25,8 @@ The idea comes from pstack's `create-verification-skill`
 1. **Collect before you invent.** Look for what earlier sessions learned:
    runbooks, the handoff, finished plans, scratch notes and helper scripts.
    Ask the owner only what cannot be found.
-2. **Run every command you write down.** A step that was not run is marked
+2. **Run the commands you write down**, but only those the Limits below
+   allow. Any other command, and any step that did not run, is marked
    `not run`, with the reason. Never write one from memory as if it worked.
 3. **Start with 3 to 5 features**, the ones users touch most. Add another
    only when a task changes it.
@@ -47,7 +48,8 @@ Last run: <date>, <commit>, <device or browser>
 Test account and data: <label, how to create or reset it>.
 
 ## Check first
-<one read-only check: right build, right environment, device connected>
+<read-only checks: the build and the worktree its code comes from; the backend
+it talks to; the device by its serial or name. One does not match: stop>
 
 ## Drive
 <how to tap, type, scroll, go back; how to find an element by its label>
@@ -73,17 +75,18 @@ Test account and data: <label, how to create or reset it>.
 
 ## Use the file
 
-1. Use it when a change alters what a user sees or does. Skip it for docs,
-   refactors with no visible change, and code that tests cover fully.
+1. Use it when a change alters what a user sees or does. Skip it for docs
+   and refactors with no visible change.
 2. Drive only the features the change touches, plus one neighbor that shares
    its code.
 3. Use the real path: tap and type as a user. Calling an internal function or
    writing the state directly proves nothing about the screen.
 4. Capture the action and its result, and check the side effect (row written,
-   message sent), not only the last screen.
+   message sent), not only the last screen. Database queries are read only.
 5. Report each feature as `pass`, `fail` or `not run`, with its proof. Not
    being able to reach the screen is `not run`, never `pass`.
-6. Screenshots go to the session's scratch folder, not into git.
+6. Screenshots and logs go to the session's scratch folder, not into git. Put
+   no token, key or real user's data in a report or PR: cut or mask it.
 7. A step in the file is wrong: fix the file in the same PR.
 
 ---
@@ -94,6 +97,10 @@ Test account and data: <label, how to create or reset it>.
   accounts, payments and messages to other people need the owner's word each
   time.
 - Stop only what you started. Do not take over a device or an app instance
-  that another session or the owner is using.
+  that another session or the owner is using. With more than one device
+  connected, name the device in every command.
+- Do not uninstall the app, wipe its data or restart the shared device server
+  (`adb kill-server`) unless the owner asked, or you created that device or
+  test account for this run.
 - It adds to the tests and replaces none: a bug found this way still gets a
   failing test first when a test can catch it (`rules/testing.md`, section 6).

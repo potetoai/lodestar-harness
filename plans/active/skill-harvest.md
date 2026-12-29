@@ -296,7 +296,7 @@ their usage notes only) shows the trigger fires.
   small high-risk diff (idea 52), about 3 lines.
 - `rules/testing.md` section 7: random inputs for high-risk parsing, money and
   outside data (idea 53), about 3 lines; no new tool is required.
-- One PR, after phase 3c, so its numbers stay apart from phases 1-3.
+- One PR, after gate SH-6 is met, so it does not mix with the phase 6 numbers.
 
 Done when: merged.
 
@@ -384,17 +384,18 @@ Does not wait for gate SH-0: it adds a file in one project and changes no role.
 - Here: `skills/drive-app.md` (method and template) and its pointer in
   `skills/capabilities.md`.
 - The mobile project writes `.ai/drive-app.md` in its own PR, from what its
-  sessions already know, with 3 to 5 features, every step run.
+  sessions already know, with 3 to 5 features; a step that did not run is marked so.
 - It then uses the file on its next 5 PRs that change what a user sees or
-  does. For each it notes in its plan or handoff: features driven, real bugs
-  found that tests and review missed, tokens (`usage-report.py`), and whether
-  a step of the file was wrong.
-- KEEP (offer it to every project with a user interface): 1 or more real bugs
-  that tests and review missed, under 60k tokens per use (median), and the
-  file wrong in at most 2 uses.
-- DROP: no such bug in 5 uses. Any other result (over the token bar, or the
-  file was wrong in 3 or more uses): the owner decides on the numbers.
-- Stop: 2027-02-12, with the uses there are.
+  does, each time after the tests and the review passed, in a subagent of its
+  own. For each it notes in its plan or handoff: features driven, real bugs
+  found (tests and review had missed them, by that order), the tokens the
+  runtime reports for that subagent, and whether a step of the file was wrong.
+- The result, first line that fits:
+  1. DROP: no such bug in 5 uses, whatever the cost.
+  2. KEEP (offer it to every project with a user interface): 1 or more such
+     bugs, a median under 60k tokens per use, the file wrong in at most 2 uses.
+  3. Anything else: the owner decides on the numbers.
+- Stop: 2027-02-12. With fewer than 5 uses by then, the owner decides.
 
 Done when: the result is in the progress log, and the "on trial" lines in
 `skills/drive-app.md` and `skills/capabilities.md` are removed or the file is.
@@ -419,8 +420,8 @@ When gate SH-6 is met, rerun phase 0. Keep a phase if:
   owner complaint about PR text length.
 
 Otherwise change or revert, with the number in the decision log. Then move
-this plan to `plans/completed/`, once phase 5c is merged or dropped and
-phase 5d has its result.
+this plan to `plans/completed/`, once phase 5c is merged or dropped, phase 3d
+is merged and phase 5d has its result.
 
 ## 5. Open questions
 
