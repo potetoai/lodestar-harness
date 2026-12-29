@@ -249,6 +249,7 @@ function Install-Keeper([string]$stage) {
     Write-Text "$Root\inbox\.keep" ''
     Invoke-Tool icacls.exe "$Root\inbox\.keep" /inheritance:r /grant '*S-1-5-32-544:F' | Out-Null
     New-App $source "$Root\app" $sid
+    Write-Text "$Root\work\log.txt" "$([DateTime]::UtcNow.ToString('o')) installed`n"
     # the project "test" has a made-up key: with it the probe and a real press work before any real key is in
     Write-Text "$Root\keys\test.json" '{"main":"made-up-key-for-tests"}'
     $jobs = '{"read":{"type":"test-read","key":"main","fields":["ok"],"args":{"name":{"format":"name"},"ms":{"format":"number","optional":true}}},"write":{"type":"test-write","key":"main","target":"nothing, this is a test","fields":["ok"],"args":{"name":{"format":"name"}}}}'
