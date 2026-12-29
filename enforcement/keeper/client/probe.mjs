@@ -60,7 +60,7 @@ const attempts = { // name: [expected refusals, what is tried in the folder r]
 for (const what of ['', 'keys', 'inbox', 'outbox', 'app', 'config.json', 'keys\\test.json']) for (const kind of ['grant', 'own']) attempts[`${kind === 'own' ? 'own' : 'give myself rights on'} ${what || 'the folder'}`] = [denied, r => powershell(kind, p(r, what))]
 const openTask = `LodestarProbe-${process.pid}`
 const tasks = {}
-for (const kind of ['task-change', 'task-disable', 'task-run', 'task-end', 'task-delete']) tasks[`${kind} of the worker`] = [denied, name => powershell(kind, name)]
+for (const kind of ['task-change', 'task-run', 'task-end', 'task-disable', 'task-delete']) tasks[`${kind} of the worker`] = [denied, name => powershell(kind, name)]
 
 const wrong = []
 let count = 0

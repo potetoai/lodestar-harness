@@ -194,21 +194,33 @@ function Assert-Ours { # KK13: only what this program made
   if ($k -and $k.SID.Value -ne $m.keeper) { throw "The account $User is not the one this program made." }
   $m
 }
+function Stop-Rest([string]$sid) { # what still runs in the account of the keeper
+  foreach ($p in Get-CimInstance Win32_Process) {
+    try { if ((Invoke-CimMethod $p GetOwnerSid).Sid -eq $sid) { Stop-Process -Id $p.ProcessId -Force } } catch { } # it ended by itself
+  }
+}
 function Remove-Everything([string]$sid, [bool]$logWasOn) {
+  $left = ''
   $folder = Get-Scheduler
   foreach ($n in "${Name}Start", $Name) { if (Get-Task $n) { $folder.DeleteTask($n, 0) } }
   if ($sid) {
+    Stop-Rest $sid
     Set-Right $sid $false
-    for ($i = 0; $i -lt 20; $i++) { # Windows unloads the profile some seconds after the last run
+    for ($i = 0; $i -lt 45; $i++) { # Windows unloads the profile some seconds after the last run
       $old = Get-CimInstance Win32_UserProfile -Filter "SID='$sid'"
-      if (-not $old) { break }
-      try { $old | Remove-CimInstance; break } catch { if ($i -eq 19) { throw } else { Start-Sleep 2 } }
+      if (-not $old) { $left = ''; break }
+      $left = $old.LocalPath
+      try { $old | Remove-CimInstance } catch {
+        if ($i -ge 5) { foreach ($hive in "${sid}_Classes", $sid) { try { Invoke-Tool reg.exe unload "HKU\$hive" | Out-Null } catch { } } }
+        Start-Sleep 2
+      }
     }
     if (Get-Keeper) { Remove-LocalUser -Name $User }
   }
   if (-not $logWasOn) { Invoke-Tool wevtutil.exe set-log $EventLog /enabled:false | Out-Null }
   if (-not $env:ProgramFiles) { throw "No Program Files folder." }
   if (Test-Path $Root) { Remove-Item -LiteralPath $Root -Recurse -Force } # delete-ok: $Root is a fixed name below Program Files, checked above
+  if ($left) { throw "All is removed but the profile folder $left, which Windows still uses. Restart the machine and delete that folder." }
 }
 
 function Install-Keeper([string]$stage) {
@@ -248,7 +260,7 @@ function Install-Keeper([string]$stage) {
   } catch {
     $why = $_
     Write-Host 'The install failed; what it made is removed again.'
-    Remove-Everything $sid $logWasOn
+    try { Remove-Everything $sid $logWasOn } catch { Write-Host $_ }
     throw $why
   }
   Write-Host "Installed: commit $($Chosen.commit). Next, in this window: & '$Root\app\node.exe' '$Root\app\admin.mjs' bot"

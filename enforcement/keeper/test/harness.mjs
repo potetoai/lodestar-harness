@@ -90,7 +90,10 @@ export const keeper = async (t, { limits = {}, jobs = {}, shop = {} } = {}) => {
   // every file the keeper wrote, but the key store, the settings and what the test itself writes
   k.written = () => {
     const all = []
-    const walk = d => { for (const e of fs.readdirSync(at(d), { withFileTypes: true })) e.isDirectory() ? walk(path.join(d, e.name)) : all.push(fs.readFileSync(at(d, e.name), 'utf8')) }
+    const walk = d => { for (const e of fs.readdirSync(at(d), { withFileTypes: true })) {
+      if (e.isDirectory()) walk(path.join(d, e.name))
+      else try { all.push(fs.readFileSync(at(d, e.name), 'utf8')) } catch (x) { if (x.code !== 'ENOENT' || !e.name.endsWith('.tmp')) throw x } // renamed meanwhile
+    } }
     for (const d of ['inbox', 'outbox', 'work']) walk(d)
     return all.join('\n') + JSON.stringify(tg.calls) + k.runs.map(r => r.out).join('\n')
   }

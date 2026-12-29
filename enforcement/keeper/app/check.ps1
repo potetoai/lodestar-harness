@@ -125,6 +125,11 @@ function Test-Command([string]$about, [string]$line) {
     }
     if ($i -lt $words.Count - 1 -and $try -match '^[A-Za-z]:\\.' -and $words[$i + 1] -notmatch '^[-/]') { Test-File $about "$try.exe" }
   }
+  # not there or not visible: judge the first name that ends like a program
+  for ($i = 0; $i -lt $words.Count; $i++) {
+    $try = $words[0..$i] -join ' '
+    if ($try -match '^[A-Za-z]:\\.' -and $try -match $code) { Test-File $about $try; return Test-Arguments $about (($words | Select-Object -Skip ($i + 1)) -join ' ') }
+  }
   Test-Program $about $words[0]
   Test-Arguments $about (($words | Select-Object -Skip 1) -join ' ')
 }
@@ -138,10 +143,11 @@ foreach ($name in $key.GetSubKeyNames()) {
     $s = $key.OpenSubKey($name)
     $image = [string]$s.GetValue('ImagePath'); $start = $s.GetValue('Start')
     if (-not $image -or $start -eq 4) { continue }
+    $services[$name] = "$image|?" # stays when the library cannot be read
     $dll = ''
     foreach ($k in $s, $s.OpenSubKey('Parameters')) { if ($k -and $k.GetValue('ServiceDll')) { $dll = [string]$k.GetValue('ServiceDll') } }
     $services[$name] = "$image|$dll"
-  } catch { Add-Finding $about 'not-checked' '' "${about}: not checked, cannot read its settings."; continue }
+  } catch { Add-Finding $about 'not-checked' '' "${about}: not checked, cannot read its settings."; if (-not $services[$name]) { continue }; $dll = '' }
   Test-Command $about $image
   if ($dll) { Test-Program $about $dll }
 }

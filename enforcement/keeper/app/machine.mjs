@@ -58,8 +58,9 @@ export const fullCheck = async () => {
   const now = JSON.parse(Buffer.from(out, 'latin1').toString('utf8'))
   // What only an administrator can read was read at the install. That holds as long as the command is the same.
   const known = i => {
-    const name = i.about.replace(/^service /, '')
-    return i.kind === 'not-checked' && Object.hasOwn(services, name) && now.services[name] === services[name]
+    const name = i.about.replace(/^service /, ''), before = services[name], seen = now.services[name]
+    if (i.kind !== 'not-checked' || !Object.hasOwn(services, name) || !seen) return false
+    return seen === before || (seen.endsWith('|?') && before.startsWith(seen.slice(0, -1))) // |? its library cannot be read
   }
   const items = now.items.filter(i => !known(i)).map(i => i.text)
   return { ok: !items.length && Object.keys(now.services).length > 0, items }
