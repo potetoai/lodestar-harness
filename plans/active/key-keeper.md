@@ -296,3 +296,4 @@ Code in `enforcement/keeper/` (a safety path: every change needs the owner's mer
 | 2026-12-29 | Fixes of run 3 in the criteria (owner); critic run 4: 2 BLOCKER, 1 MAJOR, 5 MINOR wait for the owner. |
 | 2026-12-29 | Criteria approved; crash experiment done (section 5): event trigger chosen, one open point for KK17 (e). |
 | 2026-12-29 | Design of the build written (section 6). |
+| 2026-12-29 | Step 3, part 1: worker, job types and tests green on Linux and Windows (PR #296, draft). Next: the Windows part. |
