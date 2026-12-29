@@ -49,7 +49,9 @@ Do not permanently map a capability to a specific agent or model.
 
 **Source:** a browser automation tool, when the runtime has one (for example a
 Playwright MCP server: navigate, click, fill forms, read the page, take
-screenshots). Without one, use the project's end-to-end test command.
+screenshots). Without one, use the project's end-to-end test command. When the
+project has `.ai/drive-app.md`, follow it to start and use the app
+(`skills/drive-app.md`, on trial).
 
 **Use when** product, UI, browser, or delivery validation is the hard part:
 
