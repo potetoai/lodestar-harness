@@ -70,9 +70,10 @@ switch ($Do) {
     exit $p.ExitCode
   }
   'locks' { # why a profile cannot be removed
+    . "$keeperCode\app\setup.ps1"
     Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like '*lodestar*' } | ForEach-Object { "profile $($_.SID) loaded $($_.Loaded) references $($_.RefCount) $($_.LastUseTime)"
       $sid = $_.SID
-      foreach ($h in "${sid}_Classes", $sid) { "hive ${h}: $(Test-Path "Registry::HKEY_USERS\$h")"; cmd.exe /c "reg unload HKU\$h 2>&1" }
+      foreach ($h in "${sid}_Classes", $sid) { "hive ${h}: $(Test-Path "Registry::HKEY_USERS\$h")"; Add-Native; "unload: {0:x}" -f [LodestarLsa]::Unload($h) }
       try { $_ | Remove-CimInstance; 'removed now' } catch { "$($_.Exception.Message) $($_.Exception.HResult)" } }
     Get-CimInstance Win32_Process | ForEach-Object { $o = try { (Invoke-CimMethod $_ GetOwner).User } catch { }; if ($o -like '*lodestar*') { "process $($_.ProcessId) $($_.CommandLine)" } }
     Get-ChildItem C:\Users\lodestar-keeper -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $f = $_.FullName; try { [IO.File]::Open($f, 'Open', 'ReadWrite', 'None').Close() } catch { "locked $f $($_.Exception.InnerException.Message)" } }

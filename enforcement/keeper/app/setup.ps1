@@ -41,7 +41,7 @@ function New-Password {
   [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
   [Convert]::ToBase64String($bytes) + 'aA1!'
 }
-function Set-Right([string]$sid, [bool]$add) { # "log on as a batch job", for this account alone
+function Add-Native { # two calls that PowerShell has no command for
   if (-not ('LodestarLsa' -as [type])) {
     Add-Type -TypeDefinition @'
 using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Security.Principal;
@@ -53,6 +53,19 @@ public static class LodestarLsa {
   [DllImport("advapi32.dll")] static extern int LsaRemoveAccountRights(IntPtr h, byte[] sid, [MarshalAs(UnmanagedType.U1)] bool all, Str[] rights, int n);
   [DllImport("advapi32.dll")] static extern int LsaClose(IntPtr h);
   [DllImport("advapi32.dll")] static extern int LsaNtStatusToWinError(int s);
+  [DllImport("ntdll.dll")] static extern int RtlAdjustPrivilege(int privilege, bool on, bool thread, out bool was);
+  [DllImport("ntdll.dll")] static extern int NtUnloadKey2(ref Attr key, uint flags);
+  public static int Unload(string key) { // the registry of an account that is being removed, also when a service still holds it
+    bool was; RtlAdjustPrivilege(17, true, false, out was); RtlAdjustPrivilege(18, true, false, out was); // backup, restore
+    string name = "\\Registry\\User\\" + key;
+    var s = new Str { Length = (ushort)(name.Length * 2), Max = (ushort)(name.Length * 2 + 2), Buffer = Marshal.StringToHGlobalUni(name) };
+    IntPtr p = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Str)));
+    try {
+      Marshal.StructureToPtr(s, p, false);
+      var a = new Attr(); a.Length = Marshal.SizeOf(typeof(Attr)); a.Name = p; a.Flags = 0x40;
+      return NtUnloadKey2(ref a, 1);
+    } finally { Marshal.FreeHGlobal(p); Marshal.FreeHGlobal(s.Buffer); }
+  }
   public static void Set(string account, string right, bool add) {
     var id = new SecurityIdentifier(account); var sid = new byte[id.BinaryLength]; id.GetBinaryForm(sid, 0);
     var a = new Attr(); a.Length = Marshal.SizeOf(typeof(Attr)); IntPtr h;
@@ -66,6 +79,9 @@ public static class LodestarLsa {
 }
 '@
   }
+}
+function Set-Right([string]$sid, [bool]$add) { # "log on as a batch job", for this account alone
+  Add-Native
   [LodestarLsa]::Set($sid, 'SeBatchLogonRight', $add)
 }
 
@@ -206,12 +222,12 @@ function Remove-Everything([string]$sid, [bool]$logWasOn) {
   if ($sid) {
     Stop-Rest $sid
     Set-Right $sid $false
-    for ($i = 0; $i -lt 45; $i++) { # Windows unloads the profile some seconds after the last run
+    for ($i = 0; $i -lt 20; $i++) { # Windows unloads the profile some seconds after the last run
       $old = Get-CimInstance Win32_UserProfile -Filter "SID='$sid'"
       if (-not $old) { $left = ''; break }
       $left = $old.LocalPath
       try { $old | Remove-CimInstance } catch {
-        if ($i -ge 5) { foreach ($hive in "${sid}_Classes", $sid) { try { Invoke-Tool reg.exe unload "HKU\$hive" | Out-Null } catch { } } }
+        if ($i -ge 5) { foreach ($hive in "${sid}_Classes", $sid) { [void][LodestarLsa]::Unload($hive) } } # the Task Scheduler can keep it loaded
         Start-Sleep 2
       }
     }
