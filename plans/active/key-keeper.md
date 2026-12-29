@@ -3,7 +3,7 @@
 Lodestar route: COMPLEX risk=high
 
 High risk: credentials and production access. Tests-first, security review.
-Status: spike done; the criteria and the findings of critic run 3 wait for the owner.
+Status: spike done; the fixes of critic run 3 are in the criteria (owner, 2026-12-29), critic run 4 next.
 The guard on `.env` files is its own plan: `env-guard.md`.
 
 ## 1. Why this plan
@@ -40,11 +40,16 @@ Revised after the spike (step 1); its results are in section 5.
 - KK2. Machine check, in three places; what a place cannot see it reports as "not checked",
   never as passed. (a) The elevated install and update check everything: the agent's account
   in Administrators, elevation that does not ask for another account's password, a task or
-  service with higher rights that runs a file the agent can write. They refuse on a failure.
+  service with higher rights that runs a file the agent can write. They refuse on a failure
+  and on "not checked", and name each item with its fix.
   (b) The keeper checks administrators and elevation settings at each start and before it
-  loads a key; on failure, or when it cannot read them, it loads none and tells the owner.
-  (c) A check in the agent's session reports a saved login for the keeper or an
-  administrator, and an elevated session. The login that Task Scheduler stores is exempt.
+  loads a key, and the services too in its run at boot. On failure, or when it cannot read
+  them, it loads no production key, gives the agent that status and tells the owner. For that
+  warning and for the report of a cut-off write (KK11), both fixed texts, it may load the bot
+  token alone.
+  (c) A check in the agent's session, at its start and before each request, looks for a saved
+  login for the keeper or an administrator, and an elevated session. On a failure no request is
+  sent and the owner is told in the session. The login that Task Scheduler stores is exempt.
 - KK3. Requests. An unknown job or argument is refused before a key is loaded. Each
   argument has a fixed list or a strict format, never passes through a shell, and
   may not begin with `-`. Oversized and malformed requests are refused.
@@ -75,7 +80,8 @@ Revised after the spike (step 1); its results are in section 5.
   first call to production and never starts again by itself. One that was cut off is reported
   to the owner and the agent as "unknown, check production" by a run that starts by itself
   after a crash and at boot. A job's time limit counts from its own start, and no other limit
-  ends it sooner. One write per project at a time; read jobs run while a write waits or
+  ends it sooner. A write that reaches its own limit is reported as unknown at once, and its
+  child processes are ended before the next write. One write per project at a time; read jobs run while a write waits or
   runs. There is a cap on waiting requests, no accepted request is lost, and each gets a final
   status. No network means no.
 - KK12. Secrets (database password, connection URL, provider token, keys fetched during a job,
@@ -86,7 +92,9 @@ Revised after the spike (step 1); its results are in section 5.
   refuses when a folder, account or task of that name exists that it did not make. The keeper
   account's password is random, never shown and never on a command line. Update and uninstall
   refuse while a write runs, end waiting requests with a final status, and take no new ones
-  until done. Uninstall removes the account, its profile, its right, the tasks and the
+  until done; a cut-off write that was reported no longer blocks them. An update keeps the keys
+  and the records; one that fails leaves the old version working or the keeper off, and says
+  which. Uninstall removes the account, its profile, its right, the tasks and the
   folder, and asks before it deletes keys.
 - KK14. Entering keys. The owner types them into the hidden prompt of an installed program in
   the keeper's folder, started with administrator rights, that writes straight into the key
@@ -96,17 +104,27 @@ Revised after the spike (step 1); its results are in section 5.
   known places (`.env` copies, worktrees, CLI logins, shell history), and names the places it
   looked. Local development and staging still work.
 - KK16. Cost. No process of the keeper runs while no request is open and no cut-off write is
-  unreported. On an idle machine a read job starts, and the message of a write is sent, within
+  unreported, apart from one short run at boot. On an idle machine a read job starts, and the message of a write is sent, within
   10 seconds of the request with the check of KK2 (b) included (measured 0.3 to 5; the first
   after install or boot: 30, measured 10). The keeper itself stays under 100 MB (measured 36).
 - KK17. Proof. With a made-up key, on a Windows CI runner, in each PR that changes the keeper:
-  a probe run as a standard user covers KK1, KK4, KK5, KK11, KK14 and KK16; each failure of KK2
-  that can be made there is made, and no key is loaded; a fake Telegram server covers KK8 (wrong
-  user, second press, changed hash), KK9 and KK10. The probe is red when an attempt succeeds,
-  did not run, or failed for another reason than denied access, and each kind of attack
-  succeeds on an unprotected copy. On the owner's machine the probe and a real press run after
-  the install and before the first real key; after each update a check that only reads rights
-  runs. Its output, without names of accounts or projects, goes into the plan.
+  (a) A probe run as a standard user covers KK1, KK4, KK5, KK11, KK14 and KK16. Each attempt
+  names the refusal it expects (access denied, folder not empty, the keeper's own refusal). It
+  is red when the attempt succeeds, did not run, or ends in anything else. Each kind of attack
+  succeeds on an unprotected copy.
+  (b) Each failure of KK2 that can be made there is made, with the expected result of each
+  place written down, and no production key is loaded.
+  (c) A fake Telegram server covers KK8 (wrong user, second press, changed hash), KK9 and KK10.
+  (d) Tests cover KK3, KK6, KK7, KK12 and KK13, with a failing job whose output holds the
+  made-up key in each encoding, and an update and an uninstall during a write.
+  (e) An elevated step kills the worker before, during and after a made-up write: the write runs
+  at most once, the report comes by itself, a second write waits, a read job runs. A write past
+  its time limit is reported at once. The run at boot is started by its trigger.
+  (f) An elevated step enters a made-up key and finds it only in the key store.
+  The times of the run at boot, of a read job and of a message are measured and shown.
+  On the owner's machine the probe, a real press and one restart run after the install and
+  before the first real key; after each update a check that only reads rights runs. Its output,
+  without names of accounts or projects, goes into the plan.
 
 The jobs of a project, each marked "reads" or "asks", stand in that project's own
 plan, with its own approval.
@@ -116,7 +134,8 @@ plan, with its own approval.
 1. Spike with a made-up key: the account, the folder rights, a job started on request,
    Docker from another account, the cost. Done: section 5.
 2. Critic on the final criteria, the owner's approval.
-3. Tests, build, security review, PR.
+3. Tests, build, security review, PR. First try the start after a crash in CI. Before the build
+   ends, list on the owner's machine, reading only, what would fail KK2 (a).
 4. Owner, at the machine: standard account for daily work, install, probe, new keys into the keeper.
 5. The project moves its jobs, read jobs first. Then the old keys are revoked.
 
@@ -176,17 +195,17 @@ and a standard user as the agent; the owner's machine was not needed.
 - MAJOR: the start time was measured without the machine check. Fixed after a measurement: KK16.
 - MINOR: results folder, profile and temp folder not named. Fixed: KK1, KK13.
 - Run 3 (narrowed, 2026-12-28): not read: the CI log, `env-guard.md`, consuming projects, the owner's machine, provider docs.
-- BLOCKER: on a failed check the keeper loads no key, yet must tell the owner, which needs the bot token (KK2, KK11, KK12). Fix: no production key; the bot token alone, only for a fixed warning or the cut-off report; the agent gets the status too. Left to the owner (run limit).
-- BLOCKER: some right refusals are not "access denied" (folder not empty, the keeper's own refusal) and would turn the probe red (KK17). Fix: each attempt names its expected refusal; anything else is red. Left to the owner (run limit).
-- MAJOR: KK3, KK6, KK7, KK12, KK13 lost their proof (KK17). Fix: CI tests cover them too, with a failing job whose output holds the made-up key in each encoding, and update and uninstall during a write. Left to the owner (run limit).
-- MAJOR: a standard user cannot prove what KK11 says of writes. Fix: an elevated CI step kills the worker before, during and after a made-up write: it runs at most once, the report comes by itself, a second write waits, a read job runs; the boot start by its trigger in CI and one restart on the owner's machine. Try the start after a crash first in step 3. Left to the owner (run limit).
-- MAJOR: KK2 (c) says neither when it runs nor what follows. Fix: at each session start and before each request; on a failure no request is sent and the owner is told in the session; KK17 names the expected result per place. Left to the owner (run limit).
-- MINOR: a write that hits its own time limit, and its child processes. Fix: reported as unknown at once, children ended before the next write (KK11). Left to the owner (run limit).
-- MINOR: an old record could block an update; what an update keeps. Fix: a cut-off write is reported and then no longer blocks; keys and records stay; a failed update leaves the old version or the keeper off, and says which (KK13). Left to the owner (run limit).
-- MINOR: programs of others on the machine may fail KK2 (a) with no way on. Fix: name each item and its fix; "not checked" refuses in (a); list them read-only on the owner's machine before the build ends. Left to the owner (run limit).
-- MINOR: services are not checked again after the install. Fix: also in the boot run (KK2). Left to the owner (run limit).
-- MINOR: the boot run itself is a process (KK16). Fix: allow one short run at boot; measure boot and message times. Left to the owner (run limit).
-- MINOR: entering a key needs an elevated proof (KK14, KK17). Fix: a CI step enters a made-up key and finds it only in the store. Left to the owner (run limit).
+- BLOCKER: on a failed check the keeper loads no key, yet must tell the owner, which needs the bot token (KK2, KK11, KK12). Fix: no production key; the bot token alone, only for a fixed warning or the cut-off report; the agent gets the status too. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK2.
+- BLOCKER: some right refusals are not "access denied" (folder not empty, the keeper's own refusal) and would turn the probe red (KK17). Fix: each attempt names its expected refusal; anything else is red. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK17.
+- MAJOR: KK3, KK6, KK7, KK12, KK13 lost their proof (KK17). Fix: CI tests cover them too, with a failing job whose output holds the made-up key in each encoding, and update and uninstall during a write. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK17.
+- MAJOR: a standard user cannot prove what KK11 says of writes. Fix: an elevated CI step kills the worker before, during and after a made-up write: it runs at most once, the report comes by itself, a second write waits, a read job runs; the boot start by its trigger in CI and one restart on the owner's machine. Try the start after a crash first in step 3. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK17, step 3.
+- MAJOR: KK2 (c) says neither when it runs nor what follows. Fix: at each session start and before each request; on a failure no request is sent and the owner is told in the session; KK17 names the expected result per place. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK2, KK17.
+- MINOR: a write that hits its own time limit, and its child processes. Fix: reported as unknown at once, children ended before the next write (KK11). Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK11, KK17.
+- MINOR: an old record could block an update; what an update keeps. Fix: a cut-off write is reported and then no longer blocks; keys and records stay; a failed update leaves the old version or the keeper off, and says which (KK13). Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK13.
+- MINOR: programs of others on the machine may fail KK2 (a) with no way on. Fix: name each item and its fix; "not checked" refuses in (a); list them read-only on the owner's machine before the build ends. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK2, step 3.
+- MINOR: services are not checked again after the install. Fix: also in the boot run (KK2). Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK2.
+- MINOR: the boot run itself is a process (KK16). Fix: allow one short run at boot; measure boot and message times. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK16, KK17.
+- MINOR: entering a key needs an elevated proof (KK14, KK17). Fix: a CI step enters a made-up key and finds it only in the store. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK17.
 - Reviewed criteria: fdfb8944b09d9d824b66164dccac2a223a71c575
 
 ## Decision log
