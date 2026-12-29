@@ -32,8 +32,9 @@ const sqlRead = {
             from pg_class c where c.oid = to_regclass(${table})`
           if (t?.reads) throw new Known('login-reads-secrets')
         }
-        const rows = await tx.unsafe(def.query, Object.keys(def.args ?? {}).map(k => args[k] ?? null)).cursor(def.rows ?? 100)[Symbol.asyncIterator]().next()
-        return [...(rows.value ?? [])]
+        // one fetch of a cursor: the row limit holds on the server; leaving the loop closes the cursor
+        for await (const rows of tx.unsafe(def.query, Object.keys(def.args ?? {}).map(k => args[k] ?? null)).cursor(def.rows ?? 100)) return [...rows]
+        return []
       })
     } catch (e) { throw sqlError(e, false) } finally { await sql.end({ timeout: 2 }).catch(() => {}) }
   },

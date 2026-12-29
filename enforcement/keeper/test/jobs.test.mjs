@@ -8,7 +8,7 @@ import { types } from '../app/jobs.mjs'
 import { keeper } from './harness.mjs'
 
 const admin = process.env.KEEPER_TEST_PG
-describe('SQL jobs', { skip: !admin && 'KEEPER_TEST_PG is not set' }, () => {
+describe('SQL jobs', { skip: !admin && 'KEEPER_TEST_PG is not set', timeout: 40000 }, () => {
   let sql
   const as = (user, password = 'made-up') => Object.assign(new URL(admin), { username: user, password }).href
   const q = text => sql.unsafe(text).simple()
@@ -55,7 +55,7 @@ describe('SQL jobs', { skip: !admin && 'KEEPER_TEST_PG is not set' }, () => {
   })
 })
 
-describe('function deploy', () => {
+describe('function deploy', { timeout: 40000 }, () => {
   const deploy = async (t, status) => {
     const seen = {}
     const server = http.createServer(async (req, res) => {
