@@ -58,7 +58,8 @@ servers, a file the owner attaches with `@`, Codex.
   The name decides, also when the file is not found on this machine. In `jq`, `awk` and
   `sed` programs and in inline code only a file argument or a quoted string that is a
   path counts, also one with a variable or `<` in front (`${dir}/.env`, `<.env`):
-  `.data.key` and `c.env.DB` pass. `git diff`, `git diff --cached`, `git show`,
+  `.data.key` and `c.env.DB` pass. There the name of a key file without a slash (`'menu.key'`)
+  counts only when the file exists; an environment file always counts. `git diff`, `git diff --cached`, `git show`,
   `git log -p` and `git stash show -p` are blocked when their output would include a
   secret file; forms that print only names or counts pass, and the message gives
   `-- . ':!<file>'`.
@@ -199,6 +200,7 @@ servers, a file the owner attaches with `@`, Codex.
 | 2026-12-28 | Split from the keeper: this part needs nothing from the owner's machine and helps every project at once. |
 | 2026-12-28 | Owner typed "duyệt env-guard": the criteria with all 12 open fixes of critic run 3. When the narrowed run on these fixes finds nothing serious, tests and build start without a new question; otherwise the owner is asked. |
 | 2026-12-28 | Run 4 found one BLOCKER and four MAJOR. Owner typed "duyệt env-guard" again: all 11 fixes, then tests and build without another critic run. So these last fixes have no critic run; the security review of the code covers them. Serious findings there are fixed before the merge, rare cases go to the debt list. |
+| 2026-12-29 | Owner agreed: in code, the name of a key file without a slash counts only when the file exists (EG2). No critic run: one condition, with checks in `enforcement/test-env-guard-3.sh`. |
 
 ## Progress log
 
