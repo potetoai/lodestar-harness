@@ -11,37 +11,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Keeper, standard agent account, probe
+      - name: Start after a crash
         shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $pw = [guid]::NewGuid().ToString() + 'aA1!'
-          New-LocalUser -Name agent-user -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null
-          Add-LocalGroupMember -SID S-1-5-32-545 -Member agent-user
-          ./spike/setup.ps1 -AgentUser agent-user
-
-          # The probe runs from its own folder, as the agent's account.
-          $dir = 'C:\agent-probe'
-          New-Item -ItemType Directory $dir | Out-Null
-          Copy-Item spike\probe.mjs, spike\reparse.ps1 $dir
-          icacls.exe $dir /grant 'agent-user:(OI)(CI)M' | Out-Null
-          $node = Join-Path $env:ProgramFiles 'LodestarKeeperSpike\app\node.exe'
-          Copy-Item $node "$dir\node.exe"
-          $action = New-ScheduledTaskAction -Execute "$dir\node.exe" -Argument "$dir\probe.mjs $dir\report.json" -WorkingDirectory $dir
-          Register-ScheduledTask -TaskName probe -Action $action -User agent-user -Password $pw | Out-Null
-          wevtutil.exe set-log Microsoft-Windows-TaskScheduler/Operational /enabled:true
-          ./spike/rights.ps1 -Users ldst-keeper, agent-user
-          "as administrator: tasks $(@(schtasks.exe /query /fo csv /nh).Count), services $(@(reg.exe query HKLM\SYSTEM\CurrentControlSet\Services /s /v ImagePath | Select-String ImagePath).Count)"
-          Start-ScheduledTask probe
-          for ($i = 0; $i -lt 90 -and -not (Test-Path "$dir\report.json"); $i++) {
-            Start-Sleep 1
-            if ($i -gt 5 -and (Get-ScheduledTask probe).State -ne 'Running') { "probe state: $((Get-ScheduledTask probe).State)"; break }
-          }
-          "probe result code: $((Get-ScheduledTaskInfo probe).LastTaskResult)"
-          "keeper result code: $((Get-ScheduledTaskInfo LodestarKeeperSpike).LastTaskResult)"
-          [Environment]::OSVersion.VersionString
-          if (Test-Path "$dir\report.json") { Get-Content "$dir\report.json" }
-          Get-WinEvent -LogName Microsoft-Windows-TaskScheduler/Operational -MaxEvents 200 |
-            Where-Object { $_.Message -match 'probe|LodestarKeeperSpike' -and $_.LevelDisplayName -ne 'Information' } |
-            Select-Object -First 12 | ForEach-Object { "event $($_.Id): $($_.Message)" }
-          if (-not (Test-Path "$dir\report.json")) { exit 1 }
+        run: ./spike/crash.ps1
