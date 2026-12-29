@@ -3,7 +3,7 @@
 Lodestar route: COMPLEX risk=high
 
 High risk: credentials and production access. Tests-first, security review.
-Status: spike done; the fixes of critic run 3 are in the criteria (owner, 2026-12-29), critic run 4 next.
+Status: spike done; the fixes of critic run 3 are in the criteria (owner, 2026-12-29), the findings of critic run 4 wait for the owner.
 The guard on `.env` files is its own plan: `env-guard.md`.
 
 ## 1. Why this plan
@@ -206,7 +206,16 @@ and a standard user as the agent; the owner's machine was not needed.
 - MINOR: services are not checked again after the install. Fix: also in the boot run (KK2). Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK2.
 - MINOR: the boot run itself is a process (KK16). Fix: allow one short run at boot; measure boot and message times. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK16, KK17.
 - MINOR: entering a key needs an elevated proof (KK14, KK17). Fix: a CI step enters a made-up key and finds it only in the store. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK17.
-- Reviewed criteria: fdfb8944b09d9d824b66164dccac2a223a71c575
+- Run 4 (narrowed, 2026-12-29): not read: the spike branch, the CI log, `env-guard.md`, consuming projects, the owner's machine, provider and Microsoft docs.
+- BLOCKER: child processes are ended only after a time limit (KK11). When the worker crashes or is killed, its child can go on writing to production; the write is reported as cut off, and then a second write, an update or an uninstall starts beside it. Fix: KK11 "The child processes of a write that was cut off or reached its limit are ended before it is reported, and before any other write, update or uninstall"; KK17 (e) checks after a kill and after a time limit that no child is left. Left to the owner (run limit).
+- BLOCKER: a second write that the owner approved while the first ran starts by itself after the first ended as "unknown" (KK11). A migration then runs on a half-done one, or beside a statement the database server is still running, and can corrupt production data. Fix: KK11 "After an unknown write, waiting writes of that project end with a final status, also approved ones; a new one needs a new request and press, and its message says that the last write is unknown"; KK17 (e) tests it with a second write already approved. Left to the owner (run limit).
+- MAJOR: a service that fails the check at boot stops nothing (KK2 (b)): the boot run warns, but the next request checks only administrators and elevation and loads the production key. The same when the boot run did not finish; a warning at boot without network is lost. Fix: KK2 (b) "A failure at boot holds for every later start until a check of the services passes; a start that finds no finished check since the last boot makes it itself; a warning that could not be sent is sent at the next start"; KK17 (b) sends a read request after a failed boot check and expects no production key. Left to the owner (run limit).
+- MINOR: the fixed text of the cut-off report does not say which write it means; with two projects the owner does not know where to look (KK2, KK11). Fix: fixed text plus project, job and short hash from the keeper's own record. Left to the owner (run limit).
+- MINOR: KK2 (c) does not say whether "not checked" stops a request. Fix: it does, as in (a) and (b). Left to the owner (run limit).
+- MINOR: a cut-off write that cannot be reported (no network, dead bot token) blocks update and uninstall without end (KK13). Fix: showing it to the owner in the elevated update or uninstall counts as reported. Left to the owner (run limit).
+- MINOR: the list in step 3 is incomplete without elevation (195 of 295 tasks seen), and while the daily account is an administrator every file counts as writable. Fix: the owner runs it elevated, and it judges the rights as if the account were a standard user. Left to the owner (run limit).
+- MINOR: KK17 (d) does not name an update that fails halfway. Fix: break one halfway, then check that keys and records are kept and that the old version works or the keeper is off, as reported. Left to the owner (run limit).
+- Reviewed criteria: ff61146b0a7ec7a39287f636591bccfff50e3853
 
 ## Decision log
 
@@ -224,3 +233,4 @@ and a standard user as the agent; the owner's machine was not needed.
 | 2026-12-28 | Draft, critic run 1, criteria rewritten. |
 | 2026-12-28 | Step 1 (spike) done on a CI runner; KK1, KK5, KK11, KK13, KK16, KK17 revised. |
 | 2026-12-28 | Critic runs 2 and 3; the findings of run 3 wait for the owner. |
+| 2026-12-29 | Fixes of run 3 in the criteria (owner); critic run 4: 2 BLOCKER, 1 MAJOR, 5 MINOR wait for the owner. |
