@@ -67,7 +67,7 @@ export const keeper = async (t, { limits = {}, jobs = {}, shop = {} } = {}) => {
   k.machine = (o = {}) => json('machine-test.json', { boot: 1000, quick: { ok: true, items: [] }, full: { ok: true, items: [] }, ...o })
   k.machine()
   k.start = () => {
-    const p = spawn(process.execPath, [at('app', 'worker.mjs')], { stdio: ['ignore', 'pipe', 'pipe'] })
+    const p = spawn(process.execPath, [at('app', 'main.mjs')], { stdio: ['ignore', 'pipe', 'pipe'] })
     const run = { p, out: '', code: undefined }
     p.stdout.on('data', d => { run.out += d }); p.stderr.on('data', d => { run.out += d })
     run.ended = new Promise(r => p.on('exit', c => { run.code = c; r(c) }))

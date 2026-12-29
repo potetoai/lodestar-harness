@@ -1,5 +1,5 @@
 // The real worker against a fake Telegram server and made-up jobs.
-import test from 'node:test'
+import { describe, it as test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { KEY, TOKEN, keeper, sleep, until } from './harness.mjs'
@@ -14,6 +14,7 @@ const noSecret = k => {
   }
 }
 
+describe('worker', { concurrency: 4 }, () => {
 test('KK7 KK16 a read job runs without a question; the keeper ends when idle', opts, async t => {
   const k = await keeper(t)
   const run = k.start(), id = k.ask('look', { name: 'a' })
@@ -100,7 +101,7 @@ test('KK8 a changed copy does not run', opts, async t => {
   k.start()
   const id = k.ask('migrate', {}, { files: { 'db/1_a.sql': 'select 1;' } })
   const m = await k.message('migrate')
-  const copy = fs.readdirSync(k.at('work'), { recursive: true }).find(f => /files/.test(f) && fs.readFileSync(k.at('work', f), { flag: 'r', encoding: 'utf8' }).includes('select 1'))
+  const copy = fs.readdirSync(k.at('work'), { recursive: true }).find(f => /files/.test(f) && fs.statSync(k.at('work', f)).isFile() && fs.readFileSync(k.at('work', f), 'utf8').includes('select 1'))
   fs.writeFileSync(k.at('work', copy), fs.readFileSync(k.at('work', copy), 'utf8').replace('select 1', 'select 2'))
   k.tg.press(m.id, m.yes)
   assert.equal((await k.reach(id, 'refused')).code, 'changed')
@@ -277,7 +278,7 @@ test('KK2 a failed check: no production key, a status, one warning', opts, async
 })
 
 test('KK2 a failure at boot holds until the services pass; a check per boot', opts, async t => {
-  const k = await keeper(t)
+  const k = await keeper(t, { limits: { send: 300 } })
   const checks = () => { try { return fs.readFileSync(k.at('full-checks.txt'), 'utf8').length } catch { return 0 } }
   k.machine({ full: { ok: false, items: ['service x'] } })
   k.tg.down = true
@@ -344,4 +345,25 @@ test('KK13 closing: waiting requests end, no new ones, a running write goes on',
   const d = k.ask('look', { name: 'r2' })
   await k.start().ended
   assert.equal(k.status(d).code, 'keeper-closing')
+})
+
+test('KK11 a yes that waited too long does not run', opts, async t => {
+  const k = await keeper(t)
+  const run = k.start(), id = k.ask('change', { name: 'w1' })
+  await k.message('w1'); await k.reach(id, 'asked')
+  run.p.kill('SIGKILL'); await run.ended
+  const file = k.at('work', 'records', `${id}.json`)
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), state: 'approved', approvedAt: Date.now() - 3600e3 }))
+  await k.start().ended
+  assert.equal(k.status(id).state, 'expired')
+  assert.deepEqual(k.calls(), [])
+})
+
+test('KK11 broken settings do not make an endless loop', opts, async t => {
+  const k = await keeper(t)
+  fs.writeFileSync(k.at('config.json'), '{')
+  const codes = []
+  for (let i = 0; i < 6; i++) codes.push(await k.start().ended)
+  assert.deepEqual(codes, [1, 1, 1, 1, 1, 0])
+})
 })
