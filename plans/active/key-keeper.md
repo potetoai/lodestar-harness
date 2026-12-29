@@ -3,7 +3,7 @@
 Lodestar route: COMPLEX risk=high
 
 High risk: credentials and production access. Tests-first, security review.
-Status: spike done; the fixes of critic run 3 are in the criteria (owner, 2026-12-29), the findings of critic run 4 wait for the owner.
+Status: spike done; the fixes of critic run 3 are in the criteria (owner, 2026-12-29), so are those of run 4; criteria approved, build in progress.
 The guard on `.env` files is its own plan: `env-guard.md`.
 
 ## 1. Why this plan
@@ -45,11 +45,14 @@ Revised after the spike (step 1); its results are in section 5.
   (b) The keeper checks administrators and elevation settings at each start and before it
   loads a key, and the services too in its run at boot. On failure, or when it cannot read
   them, it loads no production key, gives the agent that status and tells the owner. For that
-  warning and for the report of a cut-off write (KK11), both fixed texts, it may load the bot
-  token alone.
+  warning and for the report of a cut-off write (KK11) it may load the bot token alone; both are
+  fixed texts, the report with project, job and short hash from the keeper's own record.
+  A failure at boot holds for every later start until a check of the services passes. A start
+  that finds no finished check since the last boot makes it itself. A warning that could not be
+  sent is sent at the next start.
   (c) A check in the agent's session, at its start and before each request, looks for a saved
-  login for the keeper or an administrator, and an elevated session. On a failure no request is
-  sent and the owner is told in the session. The login that Task Scheduler stores is exempt.
+  login for the keeper or an administrator, and an elevated session. On a failure or "not
+  checked" no request is sent and the owner is told in the session. The login that Task Scheduler stores is exempt.
 - KK3. Requests. An unknown job or argument is refused before a key is loaded. Each
   argument has a fixed list or a strict format, never passes through a shell, and
   may not begin with `-`. Oversized and malformed requests are refused.
@@ -80,9 +83,12 @@ Revised after the spike (step 1); its results are in section 5.
   first call to production and never starts again by itself. One that was cut off is reported
   to the owner and the agent as "unknown, check production" by a run that starts by itself
   after a crash and at boot. A job's time limit counts from its own start, and no other limit
-  ends it sooner. A write that reaches its own limit is reported as unknown at once, and its
-  child processes are ended before the next write. One write per project at a time; read jobs run while a write waits or
-  runs. There is a cap on waiting requests, no accepted request is lost, and each gets a final
+  ends it sooner. A write that reaches its own limit is reported as unknown at once. The child
+  processes of a write that was cut off or reached its limit are ended before it is reported,
+  and before any other write, update or uninstall. One write per project at a time; read jobs
+  run while a write waits or runs. After an unknown write the waiting writes of that project end
+  with a final status, also approved ones; a new one needs a new request and press, and its
+  message says that the last write is unknown. There is a cap on waiting requests, no accepted request is lost, and each gets a final
   status. No network means no.
 - KK12. Secrets (database password, connection URL, provider token, keys fetched during a job,
   bot token) appear in no result, log, message or left temp file: plain, URL-encoded,
@@ -92,7 +98,8 @@ Revised after the spike (step 1); its results are in section 5.
   refuses when a folder, account or task of that name exists that it did not make. The keeper
   account's password is random, never shown and never on a command line. Update and uninstall
   refuse while a write runs, end waiting requests with a final status, and take no new ones
-  until done; a cut-off write that was reported no longer blocks them. An update keeps the keys
+  until done; a cut-off write that was reported no longer blocks them, and
+  showing it to the owner in the elevated update or uninstall counts as reported. An update keeps the keys
   and the records; one that fails leaves the old version working or the keeper off, and says
   which. Uninstall removes the account, its profile, its right, the tasks and the
   folder, and asks before it deletes keys.
@@ -113,13 +120,17 @@ Revised after the spike (step 1); its results are in section 5.
   is red when the attempt succeeds, did not run, or ends in anything else. Each kind of attack
   succeeds on an unprotected copy.
   (b) Each failure of KK2 that can be made there is made, with the expected result of each
-  place written down, and no production key is loaded.
+  place written down, and no production key is loaded. A read request after a failed check at boot gets
+  none either.
   (c) A fake Telegram server covers KK8 (wrong user, second press, changed hash), KK9 and KK10.
   (d) Tests cover KK3, KK6, KK7, KK12 and KK13, with a failing job whose output holds the
-  made-up key in each encoding, and an update and an uninstall during a write.
+  made-up key in each encoding, an update and an uninstall during a write, and an update that is
+  broken halfway: keys and records are kept, and the old version works or the keeper is off, as
+  it reported.
   (e) An elevated step kills the worker before, during and after a made-up write: the write runs
-  at most once, the report comes by itself, a second write waits, a read job runs. A write past
-  its time limit is reported at once. The run at boot is started by its trigger.
+  at most once, the report comes by itself, a second write waits, a read job runs. A second write
+  that was already approved ends without running. A write past its time limit is reported at
+  once. No child process is left after a kill or a time limit. The run at boot is started by its trigger.
   (f) An elevated step enters a made-up key and finds it only in the key store.
   The times of the run at boot, of a read job and of a message are measured and shown.
   On the owner's machine the probe, a real press and one restart run after the install and
@@ -135,7 +146,8 @@ plan, with its own approval.
    Docker from another account, the cost. Done: section 5.
 2. Critic on the final criteria, the owner's approval.
 3. Tests, build, security review, PR. First try the start after a crash in CI. Before the build
-   ends, list on the owner's machine, reading only, what would fail KK2 (a).
+   ends, the owner runs a list, elevated and reading only, of what would fail KK2 (a) on the
+   machine; it judges the rights as if the daily account were a standard user.
 4. Owner, at the machine: standard account for daily work, install, probe, new keys into the keeper.
 5. The project moves its jobs, read jobs first. Then the old keys are revoked.
 
@@ -207,14 +219,14 @@ and a standard user as the agent; the owner's machine was not needed.
 - MINOR: the boot run itself is a process (KK16). Fix: allow one short run at boot; measure boot and message times. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK16, KK17.
 - MINOR: entering a key needs an elevated proof (KK14, KK17). Fix: a CI step enters a made-up key and finds it only in the store. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed, KK17.
 - Run 4 (narrowed, 2026-12-29): not read: the spike branch, the CI log, `env-guard.md`, consuming projects, the owner's machine, provider and Microsoft docs.
-- BLOCKER: child processes are ended only after a time limit (KK11). When the worker crashes or is killed, its child can go on writing to production; the write is reported as cut off, and then a second write, an update or an uninstall starts beside it. Fix: KK11 "The child processes of a write that was cut off or reached its limit are ended before it is reported, and before any other write, update or uninstall"; KK17 (e) checks after a kill and after a time limit that no child is left. Left to the owner (run limit).
-- BLOCKER: a second write that the owner approved while the first ran starts by itself after the first ended as "unknown" (KK11). A migration then runs on a half-done one, or beside a statement the database server is still running, and can corrupt production data. Fix: KK11 "After an unknown write, waiting writes of that project end with a final status, also approved ones; a new one needs a new request and press, and its message says that the last write is unknown"; KK17 (e) tests it with a second write already approved. Left to the owner (run limit).
-- MAJOR: a service that fails the check at boot stops nothing (KK2 (b)): the boot run warns, but the next request checks only administrators and elevation and loads the production key. The same when the boot run did not finish; a warning at boot without network is lost. Fix: KK2 (b) "A failure at boot holds for every later start until a check of the services passes; a start that finds no finished check since the last boot makes it itself; a warning that could not be sent is sent at the next start"; KK17 (b) sends a read request after a failed boot check and expects no production key. Left to the owner (run limit).
-- MINOR: the fixed text of the cut-off report does not say which write it means; with two projects the owner does not know where to look (KK2, KK11). Fix: fixed text plus project, job and short hash from the keeper's own record. Left to the owner (run limit).
-- MINOR: KK2 (c) does not say whether "not checked" stops a request. Fix: it does, as in (a) and (b). Left to the owner (run limit).
-- MINOR: a cut-off write that cannot be reported (no network, dead bot token) blocks update and uninstall without end (KK13). Fix: showing it to the owner in the elevated update or uninstall counts as reported. Left to the owner (run limit).
-- MINOR: the list in step 3 is incomplete without elevation (195 of 295 tasks seen), and while the daily account is an administrator every file counts as writable. Fix: the owner runs it elevated, and it judges the rights as if the account were a standard user. Left to the owner (run limit).
-- MINOR: KK17 (d) does not name an update that fails halfway. Fix: break one halfway, then check that keys and records are kept and that the old version works or the keeper is off, as reported. Left to the owner (run limit).
+- BLOCKER: child processes are ended only after a time limit (KK11). When the worker crashes or is killed, its child can go on writing to production; the write is reported as cut off, and then a second write, an update or an uninstall starts beside it. Fix: KK11 "The child processes of a write that was cut off or reached its limit are ended before it is reported, and before any other write, update or uninstall"; KK17 (e) checks after a kill and after a time limit that no child is left. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed.
+- BLOCKER: a second write that the owner approved while the first ran starts by itself after the first ended as "unknown" (KK11). A migration then runs on a half-done one, or beside a statement the database server is still running, and can corrupt production data. Fix: KK11 "After an unknown write, waiting writes of that project end with a final status, also approved ones; a new one needs a new request and press, and its message says that the last write is unknown"; KK17 (e) tests it with a second write already approved. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed.
+- MAJOR: a service that fails the check at boot stops nothing (KK2 (b)): the boot run warns, but the next request checks only administrators and elevation and loads the production key. The same when the boot run did not finish; a warning at boot without network is lost. Fix: KK2 (b) "A failure at boot holds for every later start until a check of the services passes; a start that finds no finished check since the last boot makes it itself; a warning that could not be sent is sent at the next start"; KK17 (b) sends a read request after a failed boot check and expects no production key. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed.
+- MINOR: the fixed text of the cut-off report does not say which write it means; with two projects the owner does not know where to look (KK2, KK11). Fix: fixed text plus project, job and short hash from the keeper's own record. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed.
+- MINOR: KK2 (c) does not say whether "not checked" stops a request. Fix: it does, as in (a) and (b). Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed.
+- MINOR: a cut-off write that cannot be reported (no network, dead bot token) blocks update and uninstall without end (KK13). Fix: showing it to the owner in the elevated update or uninstall counts as reported. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed.
+- MINOR: the list in step 3 is incomplete without elevation (195 of 295 tasks seen), and while the daily account is an administrator every file counts as writable. Fix: the owner runs it elevated, and it judges the rights as if the account were a standard user. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed.
+- MINOR: KK17 (d) does not name an update that fails halfway. Fix: break one halfway, then check that keys and records are kept and that the old version works or the keeper is off, as reported. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed.
 - Reviewed criteria: ff61146b0a7ec7a39287f636591bccfff50e3853
 
 ## Decision log
@@ -225,6 +237,7 @@ and a standard user as the agent; the owner's machine was not needed.
 | 2026-12-28 | Owner: route approved; approval by Telegram; elevation asks for a password. |
 | 2026-12-28 | Spike on a CI runner instead of the owner's machine: same system calls, no owner step. Keeper runs on request as a scheduled task, not as a service: no idle cost. |
 | 2026-12-28 | Spike before the final criteria: the critic showed that several depend on how Windows behaves. |
+| 2026-12-29 | Owner typed "duyệt key-keeper": all 8 fixes of critic run 4, then tests and build without another critic run. So these last fixes have no critic run; the security review of the code covers them. |
 
 ## Progress log
 
