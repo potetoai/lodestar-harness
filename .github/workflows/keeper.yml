@@ -2,7 +2,7 @@ name: Key keeper
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'try/keeper']
     paths: ['enforcement/keeper/**', '.github/workflows/keeper.yml']
   pull_request:
     paths: ['enforcement/keeper/**', '.github/workflows/keeper.yml']
@@ -11,6 +11,18 @@ permissions:
   contents: read
 
 jobs:
+  # The boundary itself: accounts, rights, tasks, install, on a throwaway machine.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.19.0
+      - run: ./enforcement/keeper/test/windows/try-check.ps1
+        shell: powershell
+
   # The worker and its jobs with a fake Telegram server; SQL against a throwaway PostgreSQL.
   worker:
     strategy:
