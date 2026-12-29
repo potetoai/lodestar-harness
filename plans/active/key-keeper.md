@@ -193,6 +193,38 @@ Crash experiment (step 3, 2026-12-29, same branch, `spike/crash.ps1`), a worker 
   to the owner: CI checks that the task has the boot trigger and starts it by hand; the restart
   on the owner's machine, already in KK17, proves the trigger.
 
+## 6. Design of the build (2026-12-29)
+
+Code in `enforcement/keeper/` (a safety path: every change needs the owner's merge approval).
+
+- Programs: `node.exe` from nodejs.org and the package `postgres` (no dependencies), both with a
+  pinned checksum. No Supabase CLI: a function deploy is one call of the provider's API
+  (`functions/deploy`), so no job starts a program of others.
+- Tasks: the starter (the agent may start it) starts the worker. The worker has the boot trigger
+  and the event trigger, and a queue, so no start is lost. It is one process: intake, approvals,
+  time limits. Each job runs in a child process of its own that alone loads the production key and
+  removes secrets from the result; the worker loads only the bot token.
+- Folders: `app` programs, `config.json` settings, `keys`, `inbox`, `outbox` results, `work` (records,
+  copies of the files, state, log, temp).
+- A request is one JSON file with project, job, arguments and the text of its files. So the keeper
+  never opens a path of the agent; the names must lie in the job's folder. The agent's client
+  refuses links and paths outside the project before it sends.
+- Records: `accepted`, `asked`, `approved`, `running`, then a final state: `done`, `failed`, `refused`,
+  `rejected`, `expired`, `cancelled`, `unknown`. Written to disk before the step they name. At a start
+  a write in `running` becomes `unknown`; a read in `running` starts again once.
+- The hash covers the job's definition, the arguments and the files. It is computed again from the
+  keeper's copy when the press arrives and before the job starts.
+- Whether a job asks is fixed by its type in the code, not by the settings. Types: `sql-read` (a fixed
+  query, a read-only transaction, refused when the login can write or read a secret table),
+  `sql-write` (one file), `function-deploy`.
+- An error text never leaves the job: only a code from a list, for SQL also its state and position.
+- Time limit or crash of a write: all other processes of the keeper's account are ended (not only
+  known children), then it is reported. Read jobs that were hit start again once.
+- A worker that crashes 5 times in 10 minutes ends all open requests and stays off until the next
+  request, so the event trigger cannot loop.
+- Tests: `test/*.test.mjs` run the real worker with a fake Telegram server and made-up job types, on
+  Linux and Windows; `test/windows/` holds the probe, crash, install and update steps for KK17.
+
 ## Criteria review
 
 - Run 1 (full, 2026-12-28, as KS8 to KS14 of the common draft): not read: consuming projects, the machine's accounts, provider docs; Windows and Telegram behaviour from knowledge, to confirm in the spike.
@@ -251,6 +283,7 @@ Crash experiment (step 3, 2026-12-29, same branch, `spike/crash.ps1`), a worker 
 | 2026-12-28 | Owner: route approved; approval by Telegram; elevation asks for a password. |
 | 2026-12-28 | Spike on a CI runner instead of the owner's machine: same system calls, no owner step. Keeper runs on request as a scheduled task, not as a service: no idle cost. |
 | 2026-12-28 | Spike before the final criteria: the critic showed that several depend on how Windows behaves. |
+| 2026-12-29 | Build: function deploys call the provider's API directly instead of its CLI; requests carry the file text, so the keeper opens no path of the agent. |
 | 2026-12-29 | Owner typed "duyệt key-keeper": all 8 fixes of critic run 4, then tests and build without another critic run. So these last fixes have no critic run; the security review of the code covers them. |
 
 ## Progress log
@@ -262,3 +295,4 @@ Crash experiment (step 3, 2026-12-29, same branch, `spike/crash.ps1`), a worker 
 | 2026-12-28 | Critic runs 2 and 3; the findings of run 3 wait for the owner. |
 | 2026-12-29 | Fixes of run 3 in the criteria (owner); critic run 4: 2 BLOCKER, 1 MAJOR, 5 MINOR wait for the owner. |
 | 2026-12-29 | Criteria approved; crash experiment done (section 5): event trigger chosen, one open point for KK17 (e). |
+| 2026-12-29 | Design of the build written (section 6). |
