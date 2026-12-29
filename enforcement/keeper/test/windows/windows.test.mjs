@@ -1,6 +1,6 @@
 // KK17 on a throwaway Windows machine, elevated: the real install, tasks and accounts, with made-up
 // keys, a fake Telegram server and a fake provider. The tests build on each other, in this order.
-import { after, before, describe, it as test } from 'node:test'
+import { after, before, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -35,6 +35,9 @@ const reach = (id, state, ms = 40000) => until(`${id} ${state}, is ${JSON.string
 const quiet = () => until('keeper at rest', () => !pidsOf('lodestar-keeper').length, 40000)
 const deploy = name => put('deploy', { name }, { files: { [`functions/${name}/index.ts`]: `// ${name}\n` } })
 
+// a step that needs the installed keeper is left out when there is none; the failed install is red already
+const test = (name, f) => it(name, t => /install refuses|KK13 install$/.test(name) || fs.existsSync(at('machine.json')) ? f(t) : t.skip('not installed'))
+
 let tg
 const provider = { calls: [], hold: false, open: [] }
 const server = http.createServer(async (req, res) => {
@@ -63,11 +66,11 @@ after(() => { tg.close(); server.closeAllConnections(); server.close() })
 test('KK2 (a) the elevated check names each failure, and the install refuses', async () => {
   await ps('-Do', 'bad-on')
   const { code, out } = await shell('-Do', 'install', '-Answers', 'yes')
+  await ps('-Do', 'bad-off')
   assert.notEqual(code, 0)
   for (const part of ['Administrators', 'User Account Control is off', 'does not ask a standard user', 'AlwaysInstallElevated', 'service ldst-writable',
     'service ldst-spaces', 'task \\ldst-script', 'service ldst-hidden: not checked']) assert.ok(out.replace(/\s+/g, ' ').includes(part), `${part} in ${out}`)
   assert.ok(!out.includes('ldst-good'))
-  await ps('-Do', 'bad-off')
   assert.equal(await ps('-Do', 'left'), '')
   assert.match(await ps('-Do', 'check'), /nothing found/i)
 })

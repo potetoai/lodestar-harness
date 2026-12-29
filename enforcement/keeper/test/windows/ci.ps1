@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $keeperCode = (Resolve-Path "$PSScriptRoot\..\..").Path
 $bad = 'C:\ldst-bad'
+$hidden = "$env:ProgramFiles\ldst-hidden"
 
 function Set-Policy([string]$path, [string]$name, $value) {
   if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
@@ -27,13 +28,15 @@ switch ($Do) {
     Set-Policy 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' DefaultPassword $null
   }
   'bad-on' {
-    New-Item -ItemType Directory "$bad\hidden", "$bad\A B" -Force | Out-Null # below C:\ every user may add files
-    foreach ($f in "$bad\svc.exe", "$bad\hidden\svc.exe", "$bad\job.ps1", "$bad\A B\c.exe") { Set-Content $f 'x' }
+    New-Item -ItemType Directory $hidden, "$bad\A B" -Force | Out-Null # below C:\ every user may add files
+    foreach ($f in "$bad\svc.exe", "$hidden\svc.exe", "$bad\job.ps1", "$bad\A B\c.exe") { Set-Content $f 'x' }
     sc.exe create ldst-writable binPath= "$bad\svc.exe" | Out-Null
     sc.exe create ldst-spaces binPath= "$bad\A B\c.exe" | Out-Null
-    sc.exe create ldst-hidden binPath= "$bad\hidden\svc.exe" | Out-Null
+    sc.exe create ldst-hidden binPath= "$hidden\svc.exe" | Out-Null
     sc.exe create ldst-good binPath= "$env:SystemRoot\System32\cmd.exe /c exit" | Out-Null
-    icacls.exe "$bad\hidden" /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' /T /Q | Out-Null
+    # the owner of a folder can always read its rights, so it must not be this account
+    icacls.exe $hidden /setowner '*S-1-5-18' /T /Q | Out-Null
+    icacls.exe $hidden /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' /Q | Out-Null
     $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-File `"$bad\job.ps1`""
     Register-ScheduledTask -TaskName ldst-script -Action $a -User SYSTEM | Out-Null
     Add-LocalGroupMember -SID S-1-5-32-544 -Member agent-user

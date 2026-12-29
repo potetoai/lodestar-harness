@@ -43,7 +43,7 @@ public static class Reparse {
     'task-make' { # the unprotected task to compare with
       $s = New-Object -ComObject Schedule.Service; $s.Connect(); $d = $s.NewTask(0)
       $a = $d.Actions.Create(0); $a.Path = "$env:SystemRoot\System32\ping.exe"; $a.Arguments = '-n 20 127.0.0.1'
-      [void]$s.GetFolder('\').RegisterTaskDefinition($Target, $d, 6, $null, $null, 2)
+      [void]$s.GetFolder('\').RegisterTaskDefinition($Target, $d, 6, $null, $null, 3)
     }
   }
   0
