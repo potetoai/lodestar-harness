@@ -296,7 +296,7 @@ their usage notes only) shows the trigger fires.
   small high-risk diff (idea 52), about 3 lines.
 - `rules/testing.md` section 7: random inputs for high-risk parsing, money and
   outside data (idea 53), about 3 lines; no new tool is required.
-- One PR, after gate SH-6 is met, so it does not mix with the phase 6 numbers.
+- One PR, after gate SH-6 is met or stopped, so it stays out of the phase 6 numbers.
 
 Done when: merged.
 
