@@ -80,4 +80,14 @@ const functionDeploy = {
   },
 }
 
-export const types = { 'sql-read': sqlRead, 'sql-write': sqlWrite, 'function-deploy': functionDeploy }
+// For the probe and a first press: they need a key like every job, and touch nothing.
+const test = asks => ({
+  asks,
+  describe: () => [],
+  async run({ args }) {
+    await new Promise(r => setTimeout(r, Math.min(Number(args.ms ?? 0), 20e3)))
+    return { ok: true }
+  },
+})
+
+export const types = { 'sql-read': sqlRead, 'sql-write': sqlWrite, 'function-deploy': functionDeploy, 'test-read': test(false), 'test-write': test(true) }

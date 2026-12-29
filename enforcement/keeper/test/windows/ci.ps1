@@ -86,17 +86,17 @@ switch ($Do) {
   }
   default {
     . "$keeperCode\app\setup.ps1"
-    $Action = $Do; $Agent = 'agent-user'
+    $Action = $Do; $Chosen.agent = 'agent-user'
     $script:waiting = [Collections.Queue]@($Answers -split ',')
     function Get-Source([string]$stage) {
-      $script:Commit = 'c0ffee' + '0' * 34
+      $Chosen.commit = 'c0ffee' + '0' * 34
       Copy-Item $keeperCode "$stage\keeper" -Recurse
       "$stage\keeper"
     }
     function Read-Answer([string]$question) { $a = if ($script:waiting.Count) { $script:waiting.Dequeue() } else { '' }; Write-Host "$question $a"; $a }
     if ($Break) {
       $script:real = (Get-Item "function:$Break").ScriptBlock; $script:hits = 0
-      Set-Item "function:$Break" { if ($Always -or -not $script:hits++) { throw 'broken on purpose' }; & $script:real @args }
+      Set-Item "function:$Break" { if ($Always -or -not ($script:hits++)) { throw 'broken on purpose' }; & $script:real @args }
     }
     Main
   }

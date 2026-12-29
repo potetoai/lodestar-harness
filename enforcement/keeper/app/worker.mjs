@@ -105,7 +105,7 @@ const take = name => {
       type.check?.(def, { ...r, files })
       if (closing()) throw new Known('keeper-closing')
       if (all(o => open.has(o.state)).length >= limits.waiting) throw new Known('too-many')
-      const record = { ...r, id, files: Object.keys(files), received: Date.now() }
+      const record = { ...r, id, asks: type.asks, files: Object.keys(files), received: Date.now() }
       fs.mkdirSync(at('work', 'files', id), { recursive: true })
       record.files.forEach((f, n) => save(fileOf(id, n), files[f]))
       record.hash = hashOf(record)
@@ -225,7 +225,7 @@ const purge = () => {
   }
 }
 const idle = () => !inbox().length && !running.size && !pending.size && !asking.size && !all(r => open.has(r.state)).length
-  && !unreported().some(r => Date.now() - r.since < limits.giveUp)
+  && (closing() || !unreported().some(r => Date.now() - r.since < limits.giveUp))
 
 export const main = async off => {
   for (const d of ['records', 'files', 'temp']) fs.mkdirSync(at('work', d), { recursive: true })

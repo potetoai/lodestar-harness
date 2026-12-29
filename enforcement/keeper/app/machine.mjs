@@ -1,5 +1,6 @@
 // KK2 (b): what the keeper itself can see of the machine. The elevated install checked everything
 // (check.ps1) and saved what it found; here any difference from that counts as a failure.
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
@@ -36,20 +37,21 @@ export const snapshot = async group => {
   return { administrators, settings: Object.fromEntries(values) }
 }
 
-const saved = async () => (await import('./store.mjs')).config.machine
+const ascii = o => JSON.stringify(o).replace(/[^ -~]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+const saved = () => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'machine.json'), 'utf8'))
 
 // moves a little with the clock; worker.mjs allows for that
 export const bootTime = () => Math.round(Date.now() - os.uptime() * 1000)
 
 export const quickCheck = async () => {
-  const { adminGroup, quick } = await saved(), now = await snapshot(adminGroup), items = []
+  const { adminGroup, quick } = saved(), now = await snapshot(adminGroup), items = []
   if (JSON.stringify(now.administrators) !== JSON.stringify(quick.administrators)) items.push('The administrators of this machine changed.')
   for (const [, name] of settings) if (now.settings[name] !== quick.settings[name]) items.push(`The setting ${name} changed.`)
   return { ok: !items.length, items }
 }
 
 export const fullCheck = async () => {
-  const { agent, services } = await saved()
+  const { agent, services } = saved()
   const { code, out } = await run('WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
     '-File', path.join(import.meta.dirname, 'check.ps1'), '-AgentSid', agent, '-Boot'], 90e3)
   if (code) throw new Error('check.ps1')
@@ -79,4 +81,4 @@ export const sweep = async () => {
 }
 
 // for the install: node machine.mjs <group of administrators>
-if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(JSON.stringify(await snapshot(process.argv[2])))
+if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(ascii(await snapshot(process.argv[2])))
