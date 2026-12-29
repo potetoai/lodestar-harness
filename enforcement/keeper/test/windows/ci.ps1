@@ -1,0 +1,103 @@
+# CI only, on a throwaway machine, elevated: what windows.test.mjs needs from PowerShell.
+# -Do install|update|uninstall|check runs the real app/setup.ps1 with this checkout as its source
+# and prepared answers. -Break <function>: that function fails, the first time or (-Always) every time.
+param([string]$Do, [string]$Answers = '', [string]$Break = '', [switch]$Always, [string]$Command = '')
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$keeperCode = (Resolve-Path "$PSScriptRoot\..\..").Path
+$bad = 'C:\ldst-bad'
+
+function Set-Policy([string]$path, [string]$name, $value) {
+  if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
+  if ($null -eq $value) { Remove-ItemProperty -Path $path -Name $name -ErrorAction SilentlyContinue } else { Set-ItemProperty -Path $path -Name $name -Value $value }
+}
+$system = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+$msi = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+
+switch ($Do) {
+  'prepare' {
+    New-LocalUser -Name agent-user -Password (ConvertTo-SecureString $env:AGENT_PW -AsPlainText -Force) | Out-Null
+    Add-LocalGroupMember -SID S-1-5-32-545 -Member agent-user
+    New-Item -ItemType Directory C:\agent | Out-Null
+    icacls.exe C:\agent /grant 'agent-user:(OI)(CI)F' | Out-Null
+    # what the runner itself leaves open
+    foreach ($d in 'HostedComputeAgent', 'Primer') {
+      if (Test-Path "C:\ProgramData\GitHub\$d") { icacls.exe "C:\ProgramData\GitHub\$d" /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /T /Q | Out-Null }
+    }
+    Set-Policy 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' DefaultPassword $null
+  }
+  'bad-on' {
+    New-Item -ItemType Directory "$bad\hidden", "$bad\A B" -Force | Out-Null # below C:\ every user may add files
+    foreach ($f in "$bad\svc.exe", "$bad\hidden\svc.exe", "$bad\job.ps1", "$bad\A B\c.exe") { Set-Content $f 'x' }
+    sc.exe create ldst-writable binPath= "$bad\svc.exe" | Out-Null
+    sc.exe create ldst-spaces binPath= "$bad\A B\c.exe" | Out-Null
+    sc.exe create ldst-hidden binPath= "$bad\hidden\svc.exe" | Out-Null
+    sc.exe create ldst-good binPath= "$env:SystemRoot\System32\cmd.exe /c exit" | Out-Null
+    icacls.exe "$bad\hidden" /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' /T /Q | Out-Null
+    $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-File `"$bad\job.ps1`""
+    Register-ScheduledTask -TaskName ldst-script -Action $a -User SYSTEM | Out-Null
+    Add-LocalGroupMember -SID S-1-5-32-544 -Member agent-user
+    Set-Policy $system EnableLUA 0
+    Set-Policy $system ConsentPromptBehaviorUser 5
+    Set-Policy $msi AlwaysInstallElevated 1
+  }
+  'bad-off' {
+    foreach ($s in 'writable', 'spaces', 'hidden', 'good') { sc.exe delete "ldst-$s" | Out-Null }
+    Unregister-ScheduledTask -TaskName ldst-script -Confirm:$false
+    Remove-LocalGroupMember -SID S-1-5-32-544 -Member agent-user
+    Set-Policy $system EnableLUA 1
+    Set-Policy $system ConsentPromptBehaviorUser 3
+    Set-Policy $msi AlwaysInstallElevated $null
+  }
+  'service-on' { sc.exe create ldst-writable binPath= "$bad\svc.exe" | Out-Null }
+  'service-off' { sc.exe delete ldst-writable | Out-Null }
+  'admin-on' {
+    New-LocalUser -Name ldst-other -Password (ConvertTo-SecureString $env:AGENT_PW -AsPlainText -Force) | Out-Null
+    Add-LocalGroupMember -SID S-1-5-32-544 -Member ldst-other
+  }
+  'admin-off' { Remove-LocalUser -Name ldst-other }
+  'as-agent' { # runs $Command as a real logon of the agent's account
+    $secret = New-Object Management.Automation.PSCredential 'agent-user', (ConvertTo-SecureString $env:AGENT_PW -AsPlainText -Force)
+    $out = "C:\agent\out-$([guid]::NewGuid()).txt"
+    $p = Start-Process cmd.exe -ArgumentList "/d /s /c `"$Command > $out 2>&1`"" -Credential $secret -WorkingDirectory C:\agent -PassThru -WindowStyle Hidden
+    $null = $p.Handle # else the exit code is lost
+    $p.WaitForExit()
+    [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+    [Console]::Write([IO.File]::ReadAllText($out))
+    exit $p.ExitCode
+  }
+  'left' { # what an uninstall must not leave
+    if (Get-LocalUser lodestar-keeper -ErrorAction SilentlyContinue) { 'account' }
+    if (Get-ScheduledTask 'LodestarKeeper*' -ErrorAction SilentlyContinue) { 'task' }
+    Get-ChildItem $env:ProgramFiles -Filter 'LodestarKeeper*' | ForEach-Object { "folder $($_.Name)" }
+    Get-ChildItem C:\Users -Filter 'lodestar-keeper*' | ForEach-Object { "profile $($_.Name)" }
+    secedit.exe /export /cfg C:\rights.inf /areas USER_RIGHTS | Out-Null
+    if ($env:KEEPER_SID -and (Select-String -Quiet -SimpleMatch $env:KEEPER_SID C:\rights.inf)) { 'right' }
+  }
+  'foreign-task' {
+    Register-ScheduledTask -TaskName LodestarKeeper -Action (New-ScheduledTaskAction -Execute cmd.exe) -User SYSTEM | Out-Null
+  }
+  'foreign-task-off' { Unregister-ScheduledTask -TaskName LodestarKeeper -Confirm:$false }
+  'task' { # the triggers and limits of the worker task
+    $t = Get-ScheduledTask LodestarKeeper
+    @{ boot = @($t.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskBootTrigger' }).Count
+      event = @($t.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskEventTrigger' }).Count
+      limit = $t.Settings.ExecutionTimeLimit; state = "$($t.State)" } | ConvertTo-Json -Compress
+  }
+  default {
+    . "$keeperCode\app\setup.ps1"
+    $Action = $Do; $Agent = 'agent-user'
+    $script:waiting = [Collections.Queue]@($Answers -split ',')
+    function Get-Source([string]$stage) {
+      $script:Commit = 'c0ffee' + '0' * 34
+      Copy-Item $keeperCode "$stage\keeper" -Recurse
+      "$stage\keeper"
+    }
+    function Read-Answer([string]$question) { $a = if ($script:waiting.Count) { $script:waiting.Dequeue() } else { '' }; Write-Host "$question $a"; $a }
+    if ($Break) {
+      $script:real = (Get-Item "function:$Break").ScriptBlock; $script:hits = 0
+      Set-Item "function:$Break" { if ($Always -or -not $script:hits++) { throw 'broken on purpose' }; & $script:real @args }
+    }
+    Main
+  }
+}

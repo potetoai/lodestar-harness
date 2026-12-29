@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24.19.0
-      - run: ./enforcement/keeper/test/windows/try-check.ps1
+      - run: node --test --test-force-exit enforcement/keeper/test/windows/windows.test.mjs
         shell: powershell
 
   # The worker and its jobs with a fake Telegram server; SQL against a throwaway PostgreSQL.

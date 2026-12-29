@@ -16,7 +16,7 @@ export const until = async (what, f, ms = 15000) => {
   throw new Error(`waited in vain for: ${what}`)
 }
 
-const fakeTelegram = async () => {
+export const fakeTelegram = async () => {
   const t = { calls: [], updates: [], down: false, messages: 0 }
   let next = 1
   const server = http.createServer(async (req, res) => {
