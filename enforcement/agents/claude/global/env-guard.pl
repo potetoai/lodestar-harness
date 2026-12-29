@@ -257,13 +257,15 @@ sub opts {
   return (\%o, @rest);
 }
 sub vals { my $o = shift; map { @{$o->{$_} // []} } @_ }
-# in_code <text>: a quoted string in inline code that is the path of a secret file
+# in_code <text>: a quoted string in inline code that is the path of a secret file. The name of
+# a key file without a slash ('menu.key') is mostly a field or a text: it counts when the file exists.
 sub in_code {
   my $t = shift; my @at; push @at, $-[0] while $t =~ /['"`]/g;
   for my $i (0 .. $#at - 1) {
     my $n = $at[$i + 1] - $at[$i] - 1; next if $n < 3 || $n > 1000; my $s = substr $t, $at[$i] + 1, $n;
     $s =~ s/\$\{[^{}]*\}|#\{[^{}]*\}|\$\w+/$unknown/g; $s =~ s/^\s*[<>+|]*\s*//; $s =~ s/\\\\/\//g; $s =~ s{^file:/*(?=/)}{};
-    next if $s =~ /[\n()\[\]{};,=+]/ || $s =~ m{(?:^|\s)[^/\\]*\s[^/\\]*$}; my $x = secret(full($s)); block('read', $x) if $x;
+    next if $s =~ /[\n()\[\]{};,=+]/ || $s =~ m{(?:^|\s)[^/\\]*\s[^/\\]*$}; my $x = secret(full($s)) or next;
+    block('read', $x) if $x->{kind} eq 'env' || $x->{exists} || $s =~ m{[/\\]};
   }
 }
 

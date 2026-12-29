@@ -6,7 +6,7 @@
 # Usage: bash enforcement/test-env-guard-3.sh [part]
 here=$(cd "$(dirname "$0")" && pwd)
 eval "$(sed '/^# --- EG1, EG10/,$d' "$here/test-env-guard.sh")"
-parts='psparens runners deletelong gitwords base64 messages shapes'
+parts='psparens runners deletelong gitwords base64 messages shapes codenames'
 last_part=slow # measures time, so it runs alone
 extra_part=
 
@@ -147,6 +147,39 @@ part_shapes() {
   raw_in 'Grep with a space before the colon' "{\"cwd\":$CWDJ,\"tool_name\":\"Grep\",\"tool_input\":{\"pattern\":\"x\",\"path\":\".env\",\"output_mode\" : \"content\"}}" blocked
   raw_in 'the same for a plain file passes' "{\"cwd\":$CWDJ,\"tool_input\":{\"file_path\":\"src/a.txt\"},\"tool_name\":\"Read\"}" passed
   raw_in 'a tool that is not covered passes' "{\"cwd\":$CWDJ,\"tool_name\":\"mcp__x__read\",\"tool_input\":{\"path\":\".env\"}}" passed
+}
+
+# A name such as 'menu.key' in code is mostly a field or a text. Without a slash it
+# counts only when the file is there; .env always counts.
+part_codenames() {
+  begin codenames; key "$P/server.key"; printf -- '-----BEGIN %s-----\n%s\n' "$PK" "$M" > "$P/tls.pem"
+  table 'EG2 names in code' <<'E'
+ok node -e "t('menu.key')"
+ok node -e 't("menu.key", `a.p12`, "app.jks")'
+ok python -c "print(d['menu.key'], 'x.pem')"
+ok python3 - <<'PY'@Nprint(t("menu.key"))@NPY
+ok perl -e 'print "menu.key"'
+ok jq '."menu.key"' src/a.json
+ok jq -r '.["menu.key"], .["id_rsa"]' src/a.json
+ok awk '{ print "menu.key" }' src/a.txt
+no node -e "fs.readFileSync('server.key')"
+no node -e "fs.readFileSync('SERVER.KEY'.toLowerCase(), 'server.key')"
+no python -c "print(open('tls.pem').read())"
+no perl -e 'open F, "<server.key"; print <F>'
+no cd keys && node -e "fs.readFileSync('id_rsa')"
+no node -e "fs.readFileSync('./other.key')"
+no node -e "fs.readFileSync('/srv/nowhere/other.key')"
+no node -e 'fs.readFileSync(`${dir}/other.key`)'
+no node -e 'fs.readFileSync("certs\\other.key")'
+no cd /srv/nowhere && node -e "fs.readFileSync('.env')"
+no node -e "fs.readFileSync('.env.staging')"
+no node -e "fs.readFileSync('.dev.vars.staging')"
+no cd "$X" && node -e "fs.readFileSync('server.key')"
+no ssh host.invalid "node -e \"fs.readFileSync('server.key')\""
+no cat other.key
+no jq . other.key
+E
+  no_leak 'EG10 names in code:'
 }
 
 part_slow() {
