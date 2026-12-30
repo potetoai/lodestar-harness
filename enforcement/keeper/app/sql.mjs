@@ -72,14 +72,14 @@ const harmless = set(`values in exists any some all as and or not on using from 
  count sum min max avg coalesce nullif greatest least now lower upper length char_length trim btrim ltrim rtrim replace substring substr left right
  concat concat_ws md5 round floor ceil ceiling abs extract overlay position date_trunc date_part to_char to_date to_timestamp to_number to_json to_jsonb
  json_build_object jsonb_build_object json_build_array jsonb_build_array json_agg jsonb_agg array_agg string_agg row_number rank dense_rank
- unnest generate_series gen_random_uuid current_timestamp current_time localtimestamp`)
+ unnest generate_series gen_random_uuid current_timestamp current_time localtimestamp clock_timestamp`)
 // These are words of the language only behind another one; alone they can be the name of a function.
 const pairs = { key: set('primary foreign'), by: set('partition order group'), range: set('by as'), list: set('by'), hash: set('by using'), enum: set('as'), identity: set('as'),
   btree: set('using'), gin: set('using'), gist: set('using'), brin: set('using'), over: set(')'), filter: set(')'), group: set('within') }
 
 const isName = t => Boolean(t) && (t.quoted ? t.word[0] === '"' : /^[\w$\u0080-\uffff]+$/.test(t.word))
 const nameFrom = (s, i) => { // [name, the place behind it]
-  while (s[i] && !s[i].quoted && small.has(s[i].word)) i++
+  for (const most = i + 5; i < most && s[i] && !s[i].quoted && small.has(s[i].word); ) i++
   let name = ''
   while (isName(s[i])) {
     name += s[i++].word
@@ -121,9 +121,8 @@ const readsOf = (s, words, from) => {
     if (w === '(') { open.push({ at: i, list }); list = false }
     else if (w === ')') list = open.pop()?.list ?? false
     else if (w === ',') { if (list) add(i + 1) }
-    else if (before === '.') continue
-    else if (listEnd.has(w)) list = false
-    else if (w === 'join' || (w === 'table' && i > from) || (w === 'partition' && words[0] === 'alter')) add(i + 1)
+    else if (listEnd.has(w)) { if (before !== '.') list = false }
+    else if (w === 'join' || (w === 'table' && i > from && before !== 'returns') || (w === 'partition' && words[0] === 'alter')) add(i + 1)
     else if (w === 'using' && deletes) { list = true; add(i + 1) }
     else if (w === 'from') {
       const at = open.at(-1)?.at

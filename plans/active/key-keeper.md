@@ -238,6 +238,9 @@ Added by the build and the first security review (2026-12-30):
   and `test-write`: the probe and a first real press work before a real key is in.
 - Who may change a service (its key and its rights) is checked at each install and update. At boot the
   keeper checks the programs of the services, not these rights: it cannot read all of them.
+- The SQL reader names each table a statement changes or reads (rather one name too many), and marks each
+  copy of a table. Tried on a consuming project: all 21 migrations are read, 7 functions pass; three
+  large migrations (over 45 marked lines) do not fit into one question and must be split.
 - Every install and update ends with a run of the keeper that also checks the services.
 - `client/leftover.mjs` searches for production keys that are left (KK15). It ends with 1 when it
   found something or has something it cannot judge.

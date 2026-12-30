@@ -76,7 +76,8 @@ export const checkImports = (files, entry) => {
         specs.push(text.slice(i + 1, end))
       } else if (m[1] === 'import' && text[i] === '.') { // import.defer(...) and import.source(...) load code too
         i = after(i + 1)
-        if (!/^meta(?![\w$\\])/.test(text.slice(i, i + 5))) bad()
+        const word = /^[\w$\\]*/.exec(text.slice(i, i + 50))[0]
+        if (word && text[after(i + word.length)] === '(') bad()
       }
     }
     for (const m of text.matchAll(/["'`]((?:npm|jsr):[^"'`\n]*)/g)) specs.push(m[1])
