@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Self-test for bootstrap.sh, doctor.sh and the Claude hooks.
-# Runs in a temp dir, needs no network. Usage: bash enforcement/test.sh
+# Runs in a temp dir, needs no network. Usage: bash enforcement/test.sh [part]
+# Parts: main (the tests in this file), suites (the test-*.sh files). CI runs
+# the two on separate machines at the same time; no part: both, one after the other.
 set -uo pipefail
 # On Windows Git Bash the full run takes over an hour; CI (Linux, macOS) runs
 # it on every push. LODESTAR_LOCAL_TEST=1 runs it here anyway.
@@ -10,6 +12,8 @@ case "$(uname -s)" in MSYS*|MINGW*)
     exit 2
   fi ;;
 esac
+part=${1:-all}
+case "$part" in all|main|suites) ;; *) echo "test.sh: unknown part: $part. Parts: main, suites" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 # setup-machine.sh writes the Windows user PATH. Every run here gets a scratch
@@ -37,6 +41,24 @@ snapshot() { (cd "$1" && find . -path ./.git -prune -o -type f -print | sort | x
 fill() { # replace template placeholder lines, as onboarding would
   sedi -E 's/^([[:space:]]*([*-][[:space:]]*)?)\[[^]]+\][[:space:]]*$/\1filled/' "$@"
 }
+
+# The suites with a file of their own. They share nothing with the tests below.
+# Some suites check that their line here starts the line, so it has no indent.
+if [ "$part" != main ]; then
+bash "$here/test-parity.sh" || failed=1
+bash "$here/test-scratch.sh" || failed=1
+bash "$here/test-scratch-2.sh" || failed=1
+bash "$here/test-scratch-session.sh" || failed=1
+bash "$here/test-delete-guard.sh" || failed=1
+bash "$here/test-env-guard.sh" || failed=1
+bash "$here/test-env-guard-3.sh" || failed=1
+bash "$here/test-scratch-report.sh" || failed=1
+bash "$here/test-delete-lint.sh" || failed=1
+fi
+if [ "$part" = suites ]; then
+  [ $failed = 0 ] && echo "All tests passed." || echo "Some tests failed."
+  exit $failed
+fi
 
 # 1. Empty project: doctor fails and names what is missing.
 p=$tmp/empty; mkdir -p "$p"; git -C "$p" init -q
@@ -2091,6 +2113,11 @@ echo MINGW64_NT-10.0
 out=$(env -u LODESTAR_LOCAL_TEST PATH="$tmp/fakeuname:$PATH" bash "$here/test.sh" 2>&1); rc=$?
 t "test.sh refuses Windows Git Bash and says to push for CI" bash -c '[ "$1" = 2 ] && grep -q "let CI run it" <<<"$2"' _ "$rc" "$out"
 
+out=$(LODESTAR_LOCAL_TEST=1 timeout 60 bash "$here/test.sh" suite 2>&1); rc=$?
+t "test.sh: an unknown part is an error, not an empty run" bash -c '[ "$1" = 2 ] && grep -q "unknown part: suite" <<<"$2"' _ "$rc" "$out"
+t "test.sh: CI runs both parts" bash -c 'grep -qF "part: [main, suites]" "$1" && grep -qF "enforcement/test.sh \${{ matrix.part }}" "$1"' _ "$here/../.github/workflows/test.yml"
+t "test.sh: every suite file is in the suites part" bash -c 'for f in "$1"/test-*.sh; do n=${f##*/}; case "$n" in test-delete-guard-[23].sh|test-env-guard-2.sh) continue ;; esac; grep -qxF "bash \"\$here/$n\" || failed=1" "$1/test.sh" || exit 1; done' _ "$here"
+
 # 21c. merge-pr.sh: the one way to merge. Fake gh: $FAKE_GH is "<n> <branch>
 # <head> <fork> <base branch> <base commit> [state]", then the PR's files,
 # one per line: "<path>" (modified) or "<status>|<path>|<patch, ; for a new
@@ -2822,13 +2849,4 @@ t "runner script: a 403 on the variable names the permission and the web page, a
 out=$(sr); rc=$?
 t "runner script: a token that may write variables passes" bash -c '[ $1 = 0 ] && ! grep -q "By hand" <<<"$2"' _ "$rc" "$out"
 t "merge-pr: a billing stop points to running CI on this machine" grep -qF "Optional: run CI on this machine" "$here/agents/claude/hooks/merge-pr.sh"
-bash "$here/test-parity.sh" || failed=1
-bash "$here/test-scratch.sh" || failed=1
-bash "$here/test-scratch-2.sh" || failed=1
-bash "$here/test-scratch-session.sh" || failed=1
-bash "$here/test-delete-guard.sh" || failed=1
-bash "$here/test-env-guard.sh" || failed=1
-bash "$here/test-env-guard-3.sh" || failed=1
-bash "$here/test-scratch-report.sh" || failed=1
-bash "$here/test-delete-lint.sh" || failed=1
 [ $failed = 0 ] && echo "All tests passed." || { echo "Some tests failed."; exit 1; }
