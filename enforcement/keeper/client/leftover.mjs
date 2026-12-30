@@ -2,7 +2,7 @@
 //   node leftover.mjs <project folder> ... [--ref <id of a production project>] ...
 // With --ref, keys that name another project (staging) are left out. Each key that is found is tried with
 // one reading call to the service that issued it; a dead one does not count. No value is ever shown.
-// Exit code: 0 nothing left, 1 something found or not checked.
+// Exit code: 0 nothing left, 1 something found, not checked, or left for the owner to judge.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -29,21 +29,33 @@ const kinds = [
   { name: 'Supabase service key', find: /\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/g, counts: k => { const p = payload(k); return p.role === 'service_role' && (!refs.length || !p.ref || refs.includes(p.ref)) },
     works: k => { const { ref } = payload(k); return /^[a-z0-9]{20}$/.test(ref ?? '') ? rest(ref, k) : null } },
   { name: 'database address with a password', find: /\bpostgres(?:ql)?:\/\/[^\s:@/"'`]+:[^\s"'`]+@[^\s"'`]+/g,
-    counts: k => { const host = k.slice(k.lastIndexOf('@') + 1).split(/[:/?]/)[0]; return host.includes('.') && !/^127\./.test(host) && (!refs.length || refs.some(r => k.includes(r))) }, works: () => null },
+    counts: (k, where) => {
+      const host = k.slice(k.lastIndexOf('@') + 1).split(/[:/?]/)[0]
+      if (!host.includes('.') || /^127\./.test(host)) return false
+      if (!refs.length || refs.some(r => k.includes(r))) return true
+      if (!/postgres\.[a-z0-9]{20}:|@db\.[a-z0-9]{20}\.supabase\./.test(k)) unjudged.add(`a database address with a password, server ${host}, in ${where}`)
+      return false // it names another project
+    }, works: () => null },
   { name: 'Telegram bot token', find: /\b\d{8,12}:[\w-]{35}(?![\w-])/g, works: k => call(`https://api.telegram.org/bot${k}/getMe`) },
 ]
 
-const looked = [], found = new Map(), names = new Map(), missed = []
+const unjudged = new Set(), looked = [], found = new Map(), names = new Map(), missed = []
 const search = (where, text) => {
   for (const kind of kinds) for (const [k] of text.matchAll(kind.find)) {
-    if (kind.counts && !kind.counts(k)) continue
+    if (kind.counts && !kind.counts(k, where)) continue
     const f = found.get(k) ?? { kind, places: new Set() }
     f.places.add(where); found.set(k, f)
   }
 }
+// Windows PowerShell writes UTF-16 with ">"
+const decode = b => {
+  if (b[0] === 0xfe && b[1] === 0xff) return Buffer.from(b.subarray(0, b.length & ~1)).swap16().toString('utf16le')
+  const zeros = b.subarray(0, 400).filter((x, i) => i % 2 && x === 0).length
+  return (b[0] === 0xff && b[1] === 0xfe) || zeros > Math.min(b.length, 400) / 4 ? b.toString('utf16le') : b.toString('utf8')
+}
 const read = (file, listNames) => {
   let text
-  try { text = fs.readFileSync(file, 'utf8') } catch (e) { if (e.code !== 'ENOENT') missed.push(`${file} (${e.code})`); return }
+  try { text = decode(fs.readFileSync(file)) } catch (e) { if (e.code !== 'ENOENT') missed.push(`${file} (${e.code})`); return }
   looked.push(file)
   search(file, text)
   if (listNames) for (const [, n] of text.matchAll(/^\s*(?:export\s+)?(\w*(?:SECRET|PRIVATE|TOKEN|PASSWORD|KEY)\w*)\s*=\s*['"]?[^\s'"]/gim)) (names.get(file) ?? names.set(file, new Set()).get(file)).add(n)
@@ -83,14 +95,15 @@ if (process.platform === 'win32') {
 }
 
 let bad = 0
+for (const [f, n] of names) unjudged.add(`${[...n].join(', ')} in ${f}`)
 for (const [k, { kind, places }] of found) {
   const works = await kind.works(k)
   if (works !== false) bad++
   console.log(`${works ? 'WORKS' : works === false ? 'dead' : 'FOUND, not tried'}: ${kind.name} in ${[...places].join(', ')}`)
 }
 for (const m of missed) console.log(`not checked: ${m}`)
-if (names.size) { console.log('Other names that may hold a key; judge which are for production:'); for (const [f, n] of names) console.log(`  ${f}: ${[...n].join(', ')}`) }
+for (const u of unjudged) console.log(`not judged, is it for production? ${u}`)
 console.log(`Looked in:\n  ${looked.join('\n  ')}`)
 console.log('Not looked in: transcripts of agents, browsers, other accounts.')
-console.log(bad || missed.length ? `${bad} key(s) left, ${missed.length} not checked.` : 'No working production key found.')
-process.exitCode = bad || missed.length ? 1 : 0
+console.log(bad || missed.length ? `${bad} key(s) left, ${missed.length} not checked, ${unjudged.size} to judge.` : unjudged.size ? `No key found by its form, but ${unjudged.size} to judge: see above.` : 'No working production key found.')
+process.exitCode = bad || missed.length || unjudged.size ? 1 : 0

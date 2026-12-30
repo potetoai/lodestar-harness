@@ -86,28 +86,36 @@ function Test-File([string]$about, [string]$path) {
 
 # --- which files a command runs
 $places = @("$windir\System32", $windir) + @([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' | Where-Object { $_ -match '^[A-Za-z]:\\' })
-function Test-Name([string]$about, [string]$name) { # a program without a folder
+function Test-Name([string]$about, [string]$name, [string]$dir) { # a program without a folder
   if ($name -notmatch '\.\w+$') { $name += '.exe' }
+  if ($dir -and [IO.File]::Exists([IO.Path]::Combine($dir, $name))) { return Test-File $about ([IO.Path]::Combine($dir, $name)) }
   foreach ($p in $places) {
     $file = [IO.Path]::Combine($p, $name)
     if ([IO.File]::Exists($file)) { return Test-File $about $file }
-    try { $hole = Find-Hole $file } catch { continue }
+    try { $hole = Find-Hole $file } catch { return Test-File $about $file }
     if ($hole) { return Test-File $about $file }
   }
+  Add-Finding $about 'not-checked' $name "${about}: not checked, its program $name was not found. Remove it if it is not used."
 }
 function Expand-Path([string]$text) {
   $text = [Environment]::ExpandEnvironmentVariables($text).Trim() -replace '^\\\?\?\\', '' -replace '^\\\\\?\\', ''
   $text -replace '^\\?SystemRoot\\', "$windir\" -replace '^\\?system32\\', "$windir\System32\"
 }
-function Test-Program([string]$about, [string]$path) {
-  $path = (Expand-Path $path).Trim('"')
-  if ($path -match '^([A-Za-z]:\\|\\\\)') { Test-File $about $path } elseif ($path) { Test-Name $about $path }
+function Test-Program([string]$about, [string]$path, [string]$dir) {
+  $path = (Expand-Path $path).Trim('"') -replace '/', '\'
+  if ($path -match '^([A-Za-z]:\\|\\\\)') { Test-File $about $path } elseif ($path) { Test-Name $about $path $dir }
 }
-function Test-Arguments([string]$about, [string]$text) { # scripts and libraries named in the arguments
+function Test-Arguments([string]$about, [string]$text, [string]$dir) { # scripts and libraries named in the arguments
   $text = [Environment]::ExpandEnvironmentVariables($text)
-  foreach ($m in [regex]::Matches($text, '"([A-Za-z]:\\[^"]+)"|''([A-Za-z]:\\[^'']+)''|([A-Za-z]:\\[^\s"'',;]+)')) {
-    $file = ($m.Groups[1].Value + $m.Groups[2].Value + $m.Groups[3].Value) -replace ',[^\\,]*$', ''
-    if ($file -match $code) { Test-File $about $file }
+  $dir = if ($dir) { [Environment]::ExpandEnvironmentVariables($dir).Trim('"') } else { "$windir\System32" }
+  foreach ($m in [regex]::Matches($text, '"([^"]+)"|''([^'']+)''|([^\s"''=;]+)')) {
+    $file = ($m.Groups[1].Value + $m.Groups[2].Value + $m.Groups[3].Value) -replace '/', '\' -replace ',[^\\,]*$', ''
+    # a whole command in quotes: look inside
+    if ($file -match '\s' -and $file -notmatch '^([A-Za-z]:\\|\\\\)[^:]*$' -and $file -ne $text) { Test-Arguments $about $file $dir; continue }
+    if ($file -match '(?<![\w])([A-Za-z]:\\.*)$') { $file = $Matches[1] }
+    if ($file -notmatch $code) { continue }
+    if ($file -notmatch '^([A-Za-z]:\\|\\\\)') { if ($file -match '[:*?<>|]') { continue }; $file = [IO.Path]::Combine($dir, $file.TrimStart('\')) }
+    Test-File $about $file
   }
 }
 function Test-Command([string]$about, [string]$line) {
@@ -135,6 +143,28 @@ function Test-Command([string]$about, [string]$line) {
 }
 
 # --- services and drivers
+$setup = 0x500D0000 # delete, change rights, take ownership, all, write
+function Test-Service([string]$about, $key) { # who may give the service another program
+  $what = "${about}: ordinary users can change its settings, and it runs with higher rights. Take that right away, or remove the program."
+  try {
+    foreach ($k in $key, $key.OpenSubKey('Parameters')) {
+      if (-not $k) { continue }
+      $acl = $k.GetAccessControl([Security.AccessControl.AccessControlSections]'Access, Owner')
+      if ($agent.Contains($acl.GetOwner($sidType).Value)) { return Add-Finding $about 'writable' $k.Name $what }
+      foreach ($r in $acl.GetAccessRules($true, $true, $sidType)) {
+        if (([int]$r.PropagationFlags -band 2) -or $r.AccessControlType -eq 'Deny' -or -not $agent.Contains($r.IdentityReference.Value)) { continue }
+        if ([int]$r.RegistryRights -band ($setup -bor 0x6)) { return Add-Finding $about 'writable' $k.Name $what } # set a value, add a key
+      }
+    }
+    $security = $key.OpenSubKey('Security') # without one the rights are those that Windows gives
+    if (-not $security -or -not $security.GetValue('Security')) { return }
+    $list = (New-Object Security.AccessControl.RawSecurityDescriptor ([byte[]]$security.GetValue('Security')), 0).DiscretionaryAcl
+    if (-not $list) { return Add-Finding $about 'writable' 'service' $what }
+    foreach ($r in $list) {
+      if ($r.AceType -eq 'AccessAllowed' -and -not ([int]$r.AceFlags -band 8) -and $agent.Contains($r.SecurityIdentifier.Value) -and ($r.AccessMask -band ($setup -bor 0x2))) { return Add-Finding $about 'writable' 'service' $what }
+    }
+  } catch { Add-Finding $about 'not-checked' '' "${about}: not checked, cannot read who may change it." }
+}
 $services = [ordered]@{}
 $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services')
 foreach ($name in $key.GetSubKeyNames()) {
@@ -144,12 +174,16 @@ foreach ($name in $key.GetSubKeyNames()) {
     $image = [string]$s.GetValue('ImagePath'); $start = $s.GetValue('Start')
     if (-not $image -or $start -eq 4) { continue }
     $services[$name] = "$image|?" # stays when the library cannot be read
-    $dll = ''
+    $dll = $app = $more = ''
     foreach ($k in $s, $s.OpenSubKey('Parameters')) { if ($k -and $k.GetValue('ServiceDll')) { $dll = [string]$k.GetValue('ServiceDll') } }
-    $services[$name] = "$image|$dll"
-  } catch { Add-Finding $about 'not-checked' '' "${about}: not checked, cannot read its settings."; if (-not $services[$name]) { continue }; $dll = '' }
+    # NSSM and srvany start the program that stands here
+    if ($k -and $k.GetValue('Application')) { $app = [string]$k.GetValue('Application'); $more = [string]$k.GetValue('AppParameters'); $folder = [string]$k.GetValue('AppDirectory') }
+    $services[$name] = "$image|$dll" + $(if ($app) { "|$app|$more|$folder" })
+  } catch { Add-Finding $about 'not-checked' '' "${about}: not checked, cannot read its settings."; if (-not $services[$name]) { continue }; $dll = $app = '' }
   Test-Command $about $image
   if ($dll) { Test-Program $about $dll }
+  if ($app) { Test-Program $about $app $folder; Test-Arguments $about $more $folder }
+  if (-not $Boot) { Test-Service $about $s }
 }
 
 if (-not $Boot) {
@@ -183,7 +217,7 @@ if (-not $Boot) {
         # for a group it runs as whoever is logged in
         if ($p.GroupId -and $p.RunLevel -ne 1 -and (Get-Sid $p.GroupId) -ne 'S-1-5-32-544') { continue }
         foreach ($a in $d.Actions) {
-          if ($a.Type -eq 0) { Test-Program $about $a.Path; Test-Arguments $about ([string]$a.Arguments) }
+          if ($a.Type -eq 0) { Test-Program $about $a.Path ([string]$a.WorkingDirectory); Test-Arguments $about ([string]$a.Arguments) ([string]$a.WorkingDirectory) }
           elseif ($a.Type -eq 5) { Test-Class $about $a.ClassId }
         }
       } catch { Add-Finding $about 'not-checked' '' "${about}: not checked, cannot read it." }
@@ -193,6 +227,27 @@ if (-not $Boot) {
   $scheduler = New-Object -ComObject Schedule.Service
   $scheduler.Connect()
   Test-Folder $scheduler.GetFolder('\')
+
+  # --- the folders where every account looks for programs and modules
+  foreach ($name in 'Path', 'PSModulePath') {
+    foreach ($dir in "$([Environment]::GetEnvironmentVariable($name, 'Machine'))" -split ';') {
+      $dir = $dir.Trim().Trim('"')
+      if (-not $dir) { continue }
+      $about = "machine variable $name"
+      if ($dir -notmatch '^([A-Za-z]:|\\\\)') { Add-Finding $about 'not-checked' $dir "${about}: not checked, $dir is no whole path. Remove it."; continue }
+      try { $hole = Find-Hole ([IO.Path]::Combine("$dir\", 'lodestar-none.dll')) } catch { Add-Finding $about 'not-checked' $dir "${about}: not checked, cannot read the rights of $dir."; continue }
+      if ($hole) { Add-Finding $about 'writable' $hole "${about}: ordinary users can change $hole, and programs with higher rights look in $dir. Take that right away, or take the folder out of the variable." }
+    }
+  }
+
+  # --- KK8: the owner's Telegram may not be open in the agent's account
+  $profile_ = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$AgentSid")
+  if ($profile_) {
+    $home_ = [Environment]::ExpandEnvironmentVariables([string]$profile_.GetValue('ProfileImagePath'))
+    if ((Test-Path -LiteralPath "$home_\AppData\Roaming\Telegram Desktop") -or @(Get-ChildItem "$home_\AppData\Local\Packages" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'telegram|unigram' }).Count) {
+      Add-Finding 'account' 'telegram' $home_ "Telegram for the desktop is, or was, in the agent's account. Log it out, remove it and its folder `"Telegram Desktop`"."
+    }
+  }
 
   # --- elevation
   function Get-Setting([string]$path, [string]$name) { $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($path); if ($k) { $k.GetValue($name) } }

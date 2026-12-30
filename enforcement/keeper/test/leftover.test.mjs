@@ -31,11 +31,31 @@ const setup = async t => {
 
 test('KK15 nothing left: green, and it names where it looked', async t => {
   const { put, run } = await setup(t)
-  put('project/.env', `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/x\nSTAGING=postgres://postgres.${OTHER}:pw@pooler.example.com/x\nPUBLIC=${jwt('anon', REF)}\nPAYMENT_SECRET=abc\n`)
+  put('project/.env', `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/x\nSTAGING=postgres://postgres.${OTHER}:pw@pooler.example.com/x\nPUBLIC=${jwt('anon', REF)}\n`)
   const { code, out } = await run()
   assert.equal(code, 0, out)
-  assert.match(out, /Looked in/); assert.match(out, /\.env/); assert.match(out, /history/i); assert.match(out, /PAYMENT_SECRET/)
-  assert.ok(!out.includes('=abc'))
+  assert.match(out, /Looked in/); assert.match(out, /\.env/); assert.match(out, /history/i)
+  assert.match(out, /No working production key found/)
+})
+
+test('KK15 what it cannot judge is not called clean', async t => {
+  for (const [text, shown] of [['PAYMENT_SECRET=abc', 'PAYMENT_SECRET'], ['URL=postgres://admin:hidden-pw@db.example.com:5432/x', 'db.example.com']]) {
+    const { put, run } = await setup(t)
+    put('project/.env', text)
+    const { code, out } = await run()
+    assert.equal(code, 1, out); assert.ok(out.includes(shown), out)
+    assert.ok(!out.includes('No working production key found') && !out.includes('=abc') && !out.includes('hidden-pw'), out)
+  }
+})
+
+test('KK15 files in UTF-16 are read', async t => {
+  const text = Buffer.from(`X=${token('a')}\r\n`, 'utf16le'), bom = Buffer.from([0xff, 0xfe])
+  for (const bytes of [text, Buffer.concat([bom, text]), Buffer.concat([bom, text]).swap16()]) {
+    const { put, run } = await setup(t)
+    put('project/.env', bytes)
+    const { code, out } = await run()
+    assert.equal(code, 1, out); assert.match(out, /WORKS/)
+  }
 })
 
 test('KK15 a working key is found in each place, and never shown', async t => {

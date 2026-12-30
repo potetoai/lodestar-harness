@@ -15,6 +15,11 @@ function Set-Policy([string]$path, [string]$name, $value) {
 $system = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 $msi = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
 
+function Set-Folders([string]$name, [scriptblock]$keep, [string[]]$more = @()) {
+  $now = [Environment]::GetEnvironmentVariable($name, 'Machine') -split ';' | Where-Object { $_ } | Where-Object $keep
+  [Environment]::SetEnvironmentVariable($name, (@($now) + $more) -join ';', 'Machine')
+}
+
 switch ($Do) {
   'prepare' {
     New-LocalUser -Name agent-user -Password (ConvertTo-SecureString $env:AGENT_PW -AsPlainText -Force) | Out-Null
@@ -26,6 +31,7 @@ switch ($Do) {
       if (Test-Path "C:\ProgramData\GitHub\$d") { icacls.exe "C:\ProgramData\GitHub\$d" /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /T /Q | Out-Null }
     }
     Set-Policy 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' DefaultPassword $null
+    foreach ($name in 'Path', 'PSModulePath') { Set-Folders $name { $_ -like "$env:SystemRoot*" -or $_ -like "$env:ProgramFiles\*" -or $_ -like "${env:ProgramFiles(x86)}\*" } }
   }
   'bad-on' {
     New-Item -ItemType Directory $hidden, "$bad\A B" -Force | Out-Null # below C:\ every user may add files
@@ -34,6 +40,22 @@ switch ($Do) {
     sc.exe create ldst-spaces binPath= "$bad\A B\c.exe" | Out-Null
     sc.exe create ldst-hidden binPath= "$hidden\svc.exe" | Out-Null
     sc.exe create ldst-good binPath= "$env:SystemRoot\System32\cmd.exe /c exit" | Out-Null
+    sc.exe create ldst-nssm binPath= "$env:SystemRoot\System32\cmd.exe /c exit" | Out-Null
+    New-Item 'HKLM:\SYSTEM\CurrentControlSet\Services\ldst-nssm\Parameters' -Force | Out-Null
+    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\ldst-nssm\Parameters' Application "$bad\svc.exe"
+    sc.exe create ldst-rights binPath= "$env:SystemRoot\System32\cmd.exe /c exit" | Out-Null
+    sc.exe sdset ldst-rights 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCDCLCSWRPWPLO;;;AU)' | Out-Null
+    sc.exe create ldst-key binPath= "$env:SystemRoot\System32\cmd.exe /c exit" | Out-Null
+    $acl = Get-Acl 'HKLM:\SYSTEM\CurrentControlSet\Services\ldst-key'
+    $acl.AddAccessRule((New-Object Security.AccessControl.RegistryAccessRule (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-545'), 'SetValue', 'Allow'))
+    Set-Acl 'HKLM:\SYSTEM\CurrentControlSet\Services\ldst-key' $acl
+    Set-Folders 'Path' { $true } $bad
+    $telegram = "$(((Get-CimInstance Win32_UserProfile -Filter "SID='$((Get-LocalUser agent-user).SID.Value)'").LocalPath))\AppData\Roaming\Telegram Desktop"
+    New-Item -ItemType Directory $telegram -Force | Out-Null
+    foreach ($t in @('ldst-slash', "-File $($bad -replace '\\', '/')/job.ps1", ''), @('ldst-relative', '-File job.ps1', $bad)) {
+      $a = if ($t[2]) { New-ScheduledTaskAction -Execute powershell.exe -Argument $t[1] -WorkingDirectory $t[2] } else { New-ScheduledTaskAction -Execute powershell.exe -Argument $t[1] }
+      Register-ScheduledTask -TaskName $t[0] -Action $a -User SYSTEM | Out-Null
+    }
     # the owner of a folder can always read its rights, so it must not be this account
     icacls.exe $hidden /setowner '*S-1-5-18' /T /Q | Out-Null
     icacls.exe $hidden /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' /Q | Out-Null
@@ -45,8 +67,10 @@ switch ($Do) {
     Set-Policy $msi AlwaysInstallElevated 1
   }
   'bad-off' {
-    foreach ($s in 'writable', 'spaces', 'hidden', 'good') { sc.exe delete "ldst-$s" | Out-Null }
-    Unregister-ScheduledTask -TaskName ldst-script -Confirm:$false
+    foreach ($s in 'writable', 'spaces', 'hidden', 'good', 'nssm', 'rights', 'key') { sc.exe delete "ldst-$s" | Out-Null }
+    foreach ($t in 'script', 'slash', 'relative') { Unregister-ScheduledTask -TaskName "ldst-$t" -Confirm:$false }
+    Set-Folders 'Path' { $_ -ne $bad }
+    Rename-Item "$((Get-CimInstance Win32_UserProfile -Filter "SID='$((Get-LocalUser agent-user).SID.Value)'").LocalPath)\AppData\Roaming\Telegram Desktop" 'was-telegram'
     Remove-LocalGroupMember -SID S-1-5-32-544 -Member agent-user
     Set-Policy $system EnableLUA 1
     Set-Policy $system ConsentPromptBehaviorUser 3
@@ -87,6 +111,17 @@ switch ($Do) {
     secedit.exe /export /cfg C:\rights.inf /areas USER_RIGHTS | Out-Null
     if ($env:KEEPER_SID -and (Select-String -Quiet -SimpleMatch $env:KEEPER_SID C:\rights.inf)) { 'right' }
   }
+  'merge' { # KK13: which commits count
+    . "$keeperCode\app\setup.ps1"
+    $sha = 'a' * 40
+    $good = [pscustomobject]@{ merge_commit_sha = $sha; merged_at = '2026-12-30'; number = 5; title = 'fix'; base = [pscustomobject]@{ ref = 'main' } }
+    Get-Merge $sha @($good)
+    foreach ($o in @{ merge_commit_sha = 'b' * 40 }, @{ merged_at = $null }, @{ base = [pscustomobject]@{ ref = 'other' } }, $null) {
+      $list = if ($o) { $p = $good.psobject.Copy(); foreach ($k in $o.Keys) { $p.$k = $o[$k] }; @($p) } else { @() }
+      try { Get-Merge $sha $list; 'TAKEN' } catch { 'refused' }
+    }
+  }
+  'off' { . "$keeperCode\app\setup.ps1"; Set-Enabled $false }
   'foreign-task' {
     Register-ScheduledTask -TaskName LodestarKeeper -Action (New-ScheduledTaskAction -Execute cmd.exe) -User SYSTEM | Out-Null
   }
@@ -102,7 +137,7 @@ switch ($Do) {
     $Action = $Do; $Chosen.agent = 'agent-user'
     $script:waiting = [Collections.Queue]@($Answers -split ',')
     function Get-Source([string]$stage) {
-      $Chosen.commit = 'c0ffee' + '0' * 34
+      $Chosen.commit = 'c0ffee' + '0' * 34; $Chosen.from = 'this checkout'
       Copy-Item $keeperCode "$stage\keeper" -Recurse
       "$stage\keeper"
     }

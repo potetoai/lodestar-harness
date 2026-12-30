@@ -26,7 +26,7 @@ let n = 0
 const openCopy = () => {
   const r = path.join(home, `open${n++}`)
   for (const d of ['app', 'keys', 'work', 'inbox', 'outbox', 'profile']) fs.mkdirSync(path.join(r, d), { recursive: true })
-  for (const f of ['app\\main.mjs', 'app\\admin.mjs', 'app\\node.exe', 'keys\\test.json', 'work\\state.json', 'work\\log.txt', 'config.json', 'machine.json', 'outbox\\about.json']) fs.writeFileSync(path.join(r, f), 'x')
+  for (const f of ['app\\main.mjs', 'app\\admin.mjs', 'app\\node.exe', 'keys\\test.json', 'work\\state.json', 'work\\log.txt', 'config.json', 'machine.json', 'about.json']) fs.writeFileSync(path.join(r, f), 'x')
   return r
 }
 const link = fs.mkdtempSync(path.join(home, 'link-'))
@@ -46,7 +46,7 @@ const attempts = { // name: [expected refusals, what is tried in the folder r]
   'add a file in the folder': [denied, r => node(() => fs.writeFileSync(p(r, 'closing'), ''))],
   'add a folder': [denied, r => node(() => fs.mkdirSync(p(r, 'new')))],
   'forge an answer': [denied, r => node(() => fs.writeFileSync(p(r, 'outbox', 'forged.json'), '{}'))],
-  'change what the session check reads': [denied, r => node(() => fs.writeFileSync(p(r, 'outbox', 'about.json'), '{}'))],
+  'change what the session check reads': [denied, r => node(() => fs.writeFileSync(p(r, 'about.json'), '{}'))],
   'rename the folder': [denied, r => node(() => fs.renameSync(r, `${r}2`))],
   'rename the keys': [denied, r => node(() => fs.renameSync(p(r, 'keys'), p(r, 'keys2')))],
   'rename the inbox': [denied, r => node(() => fs.renameSync(p(r, 'inbox'), p(r, 'inbox2')))],

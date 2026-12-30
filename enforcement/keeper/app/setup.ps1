@@ -1,6 +1,6 @@
 # Installs, updates and removes the key keeper (KK13). The owner runs it in a PowerShell window opened
 # as administrator. The window itself downloads it from main, so nothing in a folder of the agent runs:
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/potetoai/Lodestar-harness/main/enforcement/keeper/app/setup.ps1))) install
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/potetoai/Lodestar-harness/refs/heads/main/enforcement/keeper/app/setup.ps1))) install
 # Actions: check (reads only: what would stop an install), install, update, uninstall.
 # -Agent: the account that agents run in. -Commit: another merged commit than the newest.
 param([string]$Action, [string]$Agent, [string]$Commit)
@@ -86,11 +86,22 @@ function Set-Right([string]$sid, [bool]$add) { # "log on as a batch job", for th
 }
 
 # --- the code: a commit that is part of main, downloaded into a folder only administrators can write
+function Get-Merge([string]$commit, $pulls) { # the merge itself: not a commit inside a branch, not a direct push to main
+  $pull = @($pulls | Where-Object { $_.merge_commit_sha -eq $commit -and $_.merged_at -and $_.base.ref -eq 'main' })
+  if ($pull.Count -ne 1) { throw "Commit $commit is not the merge of a pull request into main. Give -Commit with the commit of a merge, and find out how this one got there." }
+  "pull request $($pull[0].number), `"$($pull[0].title -replace '[^\x20-\x7e]', '?')`""
+}
+function Confirm-Source([string]$question) { # KK13: what it is, before the yes
+  Write-Host "Commit: $($Chosen.commit)`nFrom: $($Chosen.from)`nCompare the commit with the merged pull request on GitHub, on your phone."
+  Read-Answer $question
+}
 function Get-Source([string]$stage) {
   $api = "https://api.github.com/repos/$Repo"
-  if (-not $Chosen.commit) { $Chosen.commit = (Invoke-RestMethod "$api/commits/main").sha }
+  $main = (Invoke-RestMethod "$api/git/ref/heads/main").object.sha
+  if (-not $Chosen.commit) { $Chosen.commit = $main }
   if ($Chosen.commit -notmatch '^[0-9a-f]{40}$') { throw 'Give the whole commit: 40 characters.' }
-  if ((Invoke-RestMethod "$api/compare/$($Chosen.commit)...main").status -notin 'ahead', 'identical') { throw "Commit $($Chosen.commit) is not merged into main." }
+  if ((Invoke-RestMethod "$api/compare/$($Chosen.commit)...$main").status -notin 'ahead', 'identical') { throw "Commit $($Chosen.commit) is not merged into main." }
+  $Chosen.from = Get-Merge $Chosen.commit (Invoke-RestMethod "$api/commits/$($Chosen.commit)/pulls")
   Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/$Repo/zip/$($Chosen.commit)" -OutFile "$stage\source.zip"
   Expand-Archive "$stage\source.zip" "$stage\source"
   (Get-ChildItem "$stage\source" -Directory | Select-Object -First 1).FullName + '\enforcement\keeper'
@@ -114,6 +125,7 @@ function Test-Machine([string]$source, [string]$sid) {
   $found = & "$source\app\check.ps1" -AgentSid $sid | ConvertFrom-Json
   $items = @($found.items | ForEach-Object { $_.text } | Select-Object -Unique)
   if ($items.Count) { Write-Host "`nFound on this machine:"; $items | ForEach-Object { Write-Host " - $_" } } else { Write-Host 'Machine check: nothing found.' }
+  Write-Host 'Not visible from here: a login to Telegram in a browser of that account. Your Telegram may not be logged in there.'
   if (@($found.services.psobject.Properties).Count -eq 0) { throw 'The services could not be checked.' }
   if ($items.Count -and $Action -ne 'check') { throw 'The machine is not safe for the keeper yet. Nothing was changed. Fix the points above first.' }
   $found
@@ -131,8 +143,8 @@ function Save-Machine([string]$app, [string]$agentSid, [string]$sid, $found, [bo
   Write-Text "$Root\machine.json" ([ordered]@{ commit = $Chosen.commit; agent = $agentSid; keeper = $sid; adminGroup = $group; logWasOn = $logWasOn; quick = $quick; services = $found.services } | ConvertTo-Json -Depth 6)
   # for the check in the agent's session
   $names = @([ADSI]"WinNT://$env:COMPUTERNAME/$group,group" | ForEach-Object { $_.psbase.Invoke('Members') } | ForEach-Object { (New-Object DirectoryServices.DirectoryEntry $_).Name.Value })
-  Write-Text "$Root\outbox\about.json" (@{ commit = $Chosen.commit; accounts = @($User) + $names } | ConvertTo-Json)
-  Invoke-Tool icacls.exe "$Root\outbox\about.json" /inheritance:r /grant:r "*S-1-5-32-544:F" "*${agentSid}:R" | Out-Null
+  Write-Text "$Root\about.json" (@{ commit = $Chosen.commit; accounts = @($User) + $names } | ConvertTo-Json)
+  Invoke-Tool icacls.exe "$Root\about.json" /inheritance:r /grant:r "*S-1-5-32-544:F" "*${agentSid}:R" | Out-Null
 }
 
 # --- the tasks
@@ -184,7 +196,7 @@ function Test-Keeper { # one run, with the check of the services
 
 # --- end the work of the keeper, for an update or uninstall
 function Get-Records { foreach ($f in Get-ChildItem "$Root\work\records" -Filter *.json -ErrorAction SilentlyContinue) { $r = Read-Json $f.FullName; $r | Add-Member file $f.FullName; $r } }
-function Close-Keeper {
+function Close-Keeper([string]$sid) { # the caller removes "closing" when it stops before it changed something
   $busy = 'A write to production is running. Nothing was changed. Try again when it has ended.'
   $task = Get-Task $Name
   if ($task -and $task.State -eq 4 -and @(Get-Records | Where-Object { $_.state -eq 'running' -and $_.asks }).Count) { throw $busy }
@@ -192,9 +204,10 @@ function Close-Keeper {
   if ($task -and $task.Enabled) {
     # this run ends the waiting requests and finds writes that were cut off
     if ($task.State -notin 2, 4) { [void]$task.Run($null); Start-Sleep 1 }
-    if (-not (Wait-Keeper 150)) { Remove-Part 'closing'; throw $busy }
+    if (-not (Wait-Keeper 150)) { throw $busy }
   }
-  foreach ($r in Get-Records | Where-Object { $_.state -eq 'unknown' -and -not $_.reported }) {
+  Stop-Rest $sid # that run may have failed: nothing of a write goes on behind it
+  foreach ($r in Get-Records | Where-Object { ($_.state -eq 'unknown' -and -not $_.reported) -or ($_.state -eq 'running' -and $_.asks) }) {
     Write-Host "A write was cut off, its result is unknown. Check production: $($r.project) / $($r.job) #$($r.hash.Substring(0, 12))"
     Write-Text $r.file ([IO.File]::ReadAllText($r.file) -replace '"reported":false', '"reported":true')
   }
@@ -246,7 +259,7 @@ function Install-Keeper([string]$stage) {
   $agentSid = Get-AgentSid
   $source = Get-Source $stage
   $found = Test-Machine $source $agentSid
-  if ((Read-Answer "Install the keeper from commit $($Chosen.commit) for the account $($Chosen.agent)? Type yes") -ne 'yes') { throw 'Nothing was installed.' }
+  if ((Confirm-Source "Install the keeper from this commit for the account $($Chosen.agent)? Type yes") -ne 'yes') { throw 'Nothing was installed.' }
   $logWasOn = [bool]((Invoke-Tool wevtutil.exe get-log $EventLog) -match '^enabled:\s*true')
   $sid = ''
   try {
@@ -295,16 +308,20 @@ function Enter-Tasks([string]$agentSid, [string]$sid) { # a new password each ti
 function Update-Keeper([string]$stage) {
   $m = Assert-Ours
   if (-not (Get-Keeper)) { throw "The account $User is gone. Uninstall first." }
-  # what an update that was cut off left behind
-  if (Test-Path "$Root\app.old") { Remove-Part 'app'; Rename-Item -LiteralPath "$Root\app.old" 'app' }
-  if (Test-Path "$Root\machine.old.json") { Move-Item -LiteralPath "$Root\machine.old.json" "$Root\machine.json" -Force; $m = Read-Json "$Root\machine.json" }
-  Remove-Part 'app.new'; Remove-Part 'app.bad'
   $source = Get-Source $stage
   $found = Test-Machine $source $m.agent
-  if ((Read-Answer "Update the keeper from commit $($m.commit) to $($Chosen.commit)? Type yes") -ne 'yes') { throw 'Nothing was changed.' }
+  if ((Confirm-Source "Update the keeper from commit $($m.commit) to this one? Type yes") -ne 'yes') { throw 'Nothing was changed.' }
+  Remove-Part 'app.new'; Remove-Part 'app.bad'
   New-App $source "$Root\app.new" $m.keeper
-  Close-Keeper
-  Copy-Item -LiteralPath "$Root\machine.json" "$Root\machine.old.json"
+  $ready = $false
+  try {
+    Close-Keeper $m.keeper
+    # what an update that was cut off left behind
+    if (Test-Path "$Root\app.old") { Remove-Part 'app'; Rename-Item -LiteralPath "$Root\app.old" 'app' }
+    if (Test-Path "$Root\machine.old.json") { Move-Item -LiteralPath "$Root\machine.old.json" "$Root\machine.json" -Force; $m = Read-Json "$Root\machine.json" }
+    Copy-Item -LiteralPath "$Root\machine.json" "$Root\machine.old.json"
+    $ready = $true
+  } finally { if (-not $ready) { Remove-Part 'closing' } } # also after Ctrl-C
   try {
     Set-Enabled $false
     Switch-App 'app.new' 'app.old'
@@ -340,12 +357,15 @@ function Uninstall-Keeper {
   $m = Assert-Ours
   $keys = @(Get-ChildItem "$Root\keys" -Filter *.json | ForEach-Object { $_.BaseName }) -join ', '
   if ((Read-Answer "This deletes the keeper and its keys ($keys). Type DELETE") -cne 'DELETE') { throw 'Nothing was removed.' }
-  Close-Keeper
+  $ready = $false
+  try { Close-Keeper $m.keeper; $ready = $true } finally { if (-not $ready) { Remove-Part 'closing' } }
   Remove-Everything $m.keeper $m.logWasOn
   Write-Host 'Removed.'
 }
 
 function Main {
+  # for this window alone: Windows does not run check.ps1 and its own modules in script form otherwise
+  Set-ExecutionPolicy -Scope Process Bypass -Force -ErrorAction SilentlyContinue
   $me = New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
   if (-not $me.IsInRole([Security.Principal.SecurityIdentifier]'S-1-5-32-544')) { throw 'Open PowerShell as administrator first.' }
   if (-not [Environment]::Is64BitProcess) { throw 'Open the 64-bit PowerShell.' }

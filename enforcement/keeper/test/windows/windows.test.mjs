@@ -63,16 +63,29 @@ before(async () => {
 })
 after(() => { tg.close(); server.closeAllConnections(); server.close() })
 
+test('KK13 install refuses a commit that is not the merge of a pull request', async () => {
+  assert.deepEqual((await ps('-Do', 'merge')).split(/\r?\n/), ['pull request 5, "fix"', 'refused', 'refused', 'refused', 'refused'])
+})
+
 test('KK2 (a) the elevated check names each failure, and the install refuses', async () => {
+  await asAgent('echo profile') // makes the profile of the account
   await ps('-Do', 'bad-on')
   const { code, out } = await shell('-Do', 'install', '-Answers', 'yes')
   await ps('-Do', 'bad-off')
   assert.notEqual(code, 0)
   for (const part of ['Administrators', 'User Account Control is off', 'does not ask a standard user', 'AlwaysInstallElevated', 'service ldst-writable',
-    'service ldst-spaces', 'task \\ldst-script', 'service ldst-hidden: not checked']) assert.ok(out.replace(/\s+/g, ' ').includes(part), `${part} in ${out}`)
+    'service ldst-spaces', 'task \\ldst-script', 'service ldst-hidden: not checked', 'service ldst-nssm: ordinary users can change C:\\ldst-bad', 'service ldst-rights: ordinary users can change its settings',
+    'service ldst-key: ordinary users can change its settings', 'task \\ldst-slash: ordinary', 'task \\ldst-relative: ordinary', 'machine variable Path: ordinary users can change C:\\ldst-bad', 'Telegram for the desktop']) assert.ok(out.replace(/\s+/g, ' ').includes(part), `${part} in ${out}`)
   assert.ok(!out.includes('ldst-good'))
   assert.equal(await ps('-Do', 'left'), '')
   assert.match(await ps('-Do', 'check'), /nothing found/i)
+})
+
+test('KK13 check and install refuses nothing under the default policy of Windows for scripts', async () => {
+  const code = path.join(here, '..', '..')
+  const text = `. ([scriptblock]::Create([IO.File]::ReadAllText('${code}\\app\\setup.ps1'))) check agent-user; function Get-Source { '${code}' }; $Action = 'check'; Main`
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Restricted', '-Command', text], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, /nothing found/i)
 })
 
 test('KK13 the install refuses what it did not make, and a no', async () => {
@@ -222,6 +235,10 @@ test('KK13 update: refused during a write, broken halfway, then done', async () 
   const keep = () => [fs.readFileSync(at('keys', 'shop.json'), 'utf8'), fs.readFileSync(at('config.json'), 'utf8'), json(at('work', 'records', `${w7}.json`)).state]
   const kept = keep(), works = async () => { await reach(put('read', { name: 'r4' }, { project: 'test' }), 'done'); await quiet() }
   const waiting = deploy('w8'); await message('w8')
+  const stopped = await shell('-Do', 'update', '-Answers', 'yes', '-Break', 'Stop-Rest')
+  assert.notEqual(stopped.code, 0)
+  assert.ok(!fs.existsSync(at('closing')), 'a stop before anything changed does not leave the keeper closed')
+  await works()
   for (const step of ['Switch-App', 'Register-Tasks', 'Test-Keeper']) {
     const { code, out } = await shell('-Do', 'update', '-Answers', 'yes', '-Break', step)
     assert.notEqual(code, 0)
@@ -251,7 +268,12 @@ test('KK13 uninstall', async () => {
   assert.notEqual((await shell('-Do', 'uninstall', '-Answers', 'no')).code, 0)
   assert.ok(fs.existsSync(at('keys', 'shop.json')), 'a no keeps the keys')
   await reach(put('read', { name: 'r6' }, { project: 'test' }), 'done'); await quiet()
+  // a write whose keeper could not even report it
+  const record = { id: randomUUID(), project: 'shop', job: 'deploy', args: {}, files: [], hash: 'feedfacecafe'.repeat(5), asks: true, state: 'running', received: Date.now(), changed: Date.now() }
+  fs.writeFileSync(at('work', 'records', `${record.id}.json`), JSON.stringify(record))
+  await ps('-Do', 'off')
   const { code, out } = await shell('-Do', 'uninstall', '-Answers', 'DELETE')
+  assert.match(out, /cut off.*shop \/ deploy #feedfacecafe/)
   assert.equal(code, 0, code && `${out}\n${(await shell('-Do', 'locks')).out}`)
   assert.equal(await ps('-Do', 'left'), '')
 })

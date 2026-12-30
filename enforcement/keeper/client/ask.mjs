@@ -3,6 +3,7 @@
 //   node ask.mjs <project> <job> [name=value ...] [file ...]    sends a request, prints the answer
 // Files are named from the current folder, with /. Exit code: 0 done, 1 any other end, 2 not sent.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -12,8 +13,33 @@ const at = (...p) => path.join(root, ...p)
 const system = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
 const stop = text => { console.error(text); process.exit(2) }
 const run = (exe, ...args) => {
-  const r = spawnSync(path.join(system, exe), args, { encoding: 'utf8', windowsHide: true, timeout: 20e3 })
+  const r = spawnSync(path.join(system, exe), args, { encoding: 'utf8', windowsHide: true, timeout: 10e3 }) // two of these must fit into the 30 s of the hook
   return r.status === 0 && r.stdout ? r.stdout : null
+}
+
+// The words of cmdkey depend on the language of Windows; the values behind the colons do not.
+export const savedLogins = (text, accounts) => {
+  const found = new Set(), names = new Map(accounts.map(a => [a.toLowerCase(), a]))
+  for (const entry of text.split(/\r?\n\s*\r?\n/)) {
+    const values = entry.split(/\r?\n/).map(l => /^\s+[^:]+:\s*(.*?)\s*$/.exec(l)?.[1]).filter(Boolean)
+    if (/interactive=/i.test(entry)) found.add('a login saved by "runas /savecred" (cmdkey /list)')
+    for (const v of values) {
+      const a = names.get(v.replace(/^.*\\/, '').toLowerCase())
+      if (a) found.add(`a login of ${a} is saved on this account (cmdkey /list)`)
+      // a login for Windows itself with the address of a Microsoft account: whose it is cannot be seen
+      else if (/\bdomain:/i.test(entry) && !/^\w+:/.test(v) && /^MicrosoftAccount\\|^[^\\\s]+@[^\\\s]+$/i.test(v)) found.add('not checked: a saved login of a Microsoft account (cmdkey /list); remove it or say whose it is')
+    }
+  }
+  return [...found]
+}
+
+// KK8: with the owner's Telegram open here, the agent's account could press the button itself.
+export const telegram = (home = os.homedir()) => {
+  const has = (...p) => fs.existsSync(path.join(home, 'AppData', ...p))
+  let packages = []
+  try { packages = fs.readdirSync(path.join(home, 'AppData', 'Local', 'Packages')) } catch {}
+  return has('Roaming', 'Telegram Desktop') || packages.some(n => /telegram|unigram/i.test(n))
+    ? ['Telegram for the desktop is, or was, on this account. Log it out, remove it and its folder "Telegram Desktop"'] : []
 }
 
 // A saved login of the keeper or an administrator, or rights of an administrator, would get around the keeper.
@@ -23,14 +49,13 @@ export const session = () => {
   if (!groups || !groups.includes('S-1-16-')) found.push('not checked: the rights of this session')
   else if (/S-1-5-32-544"|S-1-16-(12288|16384)"/.test(groups)) found.push('this session has, or can get, administrator rights')
   let accounts
-  try { ({ accounts } = JSON.parse(fs.readFileSync(at('outbox', 'about.json'), 'utf8'))) } catch {}
+  try { ({ accounts } = JSON.parse(fs.readFileSync(at('about.json'), 'utf8'))) } catch {}
   const logins = run('cmd.exe', '/d', '/c', 'chcp 65001 >nul & cmdkey.exe /list')
   if (!accounts?.length || !logins) found.push('not checked: saved logins')
   else {
-    const words = logins.toLowerCase().split(/[\s\\/=:@]+/)
-    for (const a of accounts) if (words.includes(a.toLowerCase())) found.push(`a login of ${a} is saved on this account (cmdkey /list)`)
-    if (/interactive=/i.test(logins)) found.push('a login saved by "runas /savecred" (cmdkey /list)')
+    found.push(...savedLogins(logins, accounts))
   }
+  found.push(...telegram())
   return found
 }
 
