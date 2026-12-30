@@ -1,0 +1,46 @@
+name: Key keeper
+
+on:
+  push:
+    branches: [main]
+    paths: ['enforcement/keeper/**', '.github/workflows/keeper.yml']
+  pull_request:
+    paths: ['enforcement/keeper/**', '.github/workflows/keeper.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  # The boundary itself: accounts, rights, tasks, install, on a throwaway machine.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.19.0
+      - run: node --test --test-force-exit enforcement/keeper/test/windows/windows.test.mjs
+        shell: powershell
+
+  # The worker and its jobs with a fake Telegram server; SQL against a throwaway PostgreSQL.
+  worker:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.19.0
+      - run: node enforcement/keeper/test/get-postgres.mjs
+      - if: runner.os == 'Linux'
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "create role tester superuser login password 'made-up'" -c 'create database tester owner tester'
+          echo 'KEEPER_TEST_PG=postgres://tester:made-up@127.0.0.1:5432/tester' >> "$GITHUB_ENV"
+      - run: node --test --test-force-exit --test-timeout=60000 enforcement/keeper/test/*.test.mjs
+        shell: bash

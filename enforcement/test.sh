@@ -747,6 +747,16 @@ acr auto-clear.sh off >/dev/null; t "auto-clear switches off" [ ! -e "$ac/flag" 
 t "auto-clear off gives the prompt suggestions back" jq -e 'has("promptSuggestionEnabled") | not' "$ac/settings.json"
 t "global install adds auto-clear once per event" jq -e '([.hooks.Stop[].hooks[].command | select(test("auto-clear.sh\"$"))] | length == 1) and ([.hooks.SessionStart[] | .hooks[].command | select(test("auto-clear.sh\" --started$"))] | length == 1)' "$s"
 
+# 7a2. Key keeper: the check at the session start (KK2 c) is silent without a keeper, and speaks to the agent otherwise.
+t "global install adds the key keeper check once" jq -e '[.hooks.SessionStart[].hooks[].command | select(test("/keeper-check.sh\"$"))] | length == 1' "$s"
+kc() { ProgramFiles=$1 PROGRAMFILES=$1 bash "$here/agents/claude/global/keeper-check.sh" </dev/null 2>&1; }
+mkdir -p "$tmp/no-keeper" "$tmp/with-keeper/LodestarKeeper"
+out=$(kc "$tmp/no-keeper"); rc=$?
+t "key keeper check is silent without a keeper" [ "$rc:$out" = 0: ]
+out=$(kc "$tmp/with-keeper"); rc=$?
+# Git Bash gives every program the real Program Files, so there only the Windows tests of the keeper cover this.
+case $(uname -s) in MINGW*|MSYS*) ;; *) t "key keeper check that cannot check tells the owner and does not stop the session" bash -c '[ "$1" = 0 ] && grep -q "Tell the owner" <<<"$2" && grep -q "not checked" <<<"$2"' _ "$rc" "$out" ;; esac
+
 # 7b. Context nudge: speaks once per 100k step past the threshold; never blocks work.
 tr=$tmp/nudge.jsonl; : > "$tr"
 used() { jq -nc --argjson r "$1" '{type:"assistant",message:{usage:{input_tokens:5,cache_read_input_tokens:$r,cache_creation_input_tokens:1000}}}' >> "$tr"; }
