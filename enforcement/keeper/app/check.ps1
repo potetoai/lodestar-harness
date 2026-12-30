@@ -153,7 +153,10 @@ function Test-Service([string]$about, $key) { # who may give the service another
       if ($agent.Contains($acl.GetOwner($sidType).Value)) { return Add-Finding $about 'writable' $k.Name $what }
       foreach ($r in $acl.GetAccessRules($true, $true, $sidType)) {
         if (([int]$r.PropagationFlags -band 2) -or $r.AccessControlType -eq 'Deny' -or -not $agent.Contains($r.IdentityReference.Value)) { continue }
-        if ([int]$r.RegistryRights -band ($setup -bor 0x6)) { return Add-Finding $about 'writable' $k.Name $what } # set a value, add a key
+        $change = $setup -bor 0x6 # set a value, add a key
+        # Windows itself lets users add keys here; the program of this service is a value, which stays closed
+        if ($k.Name -eq 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\embeddedmode\Parameters') { $change = $setup -bor 0x2 }
+        if ([int]$r.RegistryRights -band $change) { return Add-Finding $about 'writable' $k.Name $what }
       }
     }
     $security = $key.OpenSubKey('Security') # without one the rights are those that Windows gives
