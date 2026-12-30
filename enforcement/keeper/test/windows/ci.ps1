@@ -45,7 +45,7 @@ switch ($Do) {
     Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\ldst-nssm\Parameters' Application "$bad\svc.exe"
     sc.exe create ldst-rights binPath= "$env:SystemRoot\System32\cmd.exe /c exit" | Out-Null
     sc.exe sdset ldst-rights 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCDCLCSWRPWPLO;;;AU)' | Out-Null
-    sc.exe create ldst-key binPath= "$env:SystemRoot\System32\cmd.exe /c exit" | Out-Null
+    sc.exe create ldst-key start= disabled binPath= "$env:SystemRoot\System32\cmd.exe /c exit" | Out-Null
     $acl = Get-Acl 'HKLM:\SYSTEM\CurrentControlSet\Services\ldst-key'
     $acl.AddAccessRule((New-Object Security.AccessControl.RegistryAccessRule (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-545'), 'SetValue', 'Allow'))
     Set-Acl 'HKLM:\SYSTEM\CurrentControlSet\Services\ldst-key' $acl

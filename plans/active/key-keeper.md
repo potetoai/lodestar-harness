@@ -236,6 +236,8 @@ Added by the build and the first security review (2026-12-30):
 - The session check (KK2 (c)) is `client/ask.mjs`, called by a hook at the session start and by itself before each request.
 - The install makes the project `test` with a made-up key and two jobs that touch nothing, `test-read`
   and `test-write`: the probe and a first real press work before a real key is in.
+- Who may change a service (its key and its rights) is checked at each install and update. At boot the
+  keeper checks the programs of the services, not these rights: it cannot read all of them.
 - Every install and update ends with a run of the keeper that also checks the services.
 - `client/leftover.mjs` searches for production keys that are left (KK15). It ends with 1 when it
   found something or has something it cannot judge.
@@ -320,3 +322,4 @@ services, 2 s. Probe (KK17 (a)): 52 attempts, 0 wrong.
 | 2026-12-29 | Design of the build written (section 6). |
 | 2026-12-29 | Step 3, part 1: worker, job types and tests green on Linux and Windows (PR #296, draft). Next: the Windows part. |
 | 2026-12-30 | Step 3, part 2: Windows part, client, first security review (15 findings) fixed; CI green on Linux and Windows (PR #296). |
+| 2026-12-30 | Second security review, of the fixes only: 1 BLOCKER, 3 MAJOR, 5 MINOR in the SQL reader, the import check, the machine check and the search; fixed. |

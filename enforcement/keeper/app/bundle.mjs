@@ -4,7 +4,7 @@ import path from 'node:path'
 import { Known } from './codes.mjs'
 
 const bad = () => { throw new Known('bad-import') }
-const gap = String.raw`(?:\s|/\*[\s\S]*?\*/|//[^\n]*\n)*`
+const gap = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n\r\u2028\u2029]*[\n\r\u2028\u2029])*`
 const pack = String.raw`(?:@[\w.-]+/)?[\w.-]+@v?\d+\.\d+\.\d+(?:-[\w.-]+)?`
 const pinned = [
   new RegExp(`^(?:npm|jsr):/?${pack}(?:/[\\w./-]*)?$`),
@@ -44,6 +44,8 @@ export const checkImports = (files, entry) => {
       if (!rest) bad()
       specs.push(rest[2])
     }
+    // import.defer(...) and import.source(...) load code too
+    for (const m of text.matchAll(new RegExp(`\\bimport${gap}\\.${gap}(\\w*)`, 'g'))) if (m[1] !== 'meta') bad()
     for (const m of text.matchAll(/["'`]((?:npm|jsr):[^"'`\n]*)/g)) specs.push(m[1])
     for (const s of specs) if (!good(s, name, map)) bad()
   }

@@ -175,6 +175,7 @@ foreach ($name in $key.GetSubKeyNames()) {
   try {
     $s = $key.OpenSubKey($name)
     $image = [string]$s.GetValue('ImagePath'); $start = $s.GetValue('Start')
+    if (-not $Boot) { Test-Service $about $s } # also one that is off: who may change it can turn it on
     if (-not $image -or $start -eq 4) { continue }
     $services[$name] = "$image|?" # stays when the library cannot be read
     $dll = $app = $more = ''
@@ -186,7 +187,6 @@ foreach ($name in $key.GetSubKeyNames()) {
   Test-Command $about $image
   if ($dll) { Test-Program $about $dll }
   if ($app) { Test-Program $about $app $folder; Test-Arguments $about $more $folder }
-  if (-not $Boot) { Test-Service $about $s }
 }
 
 if (-not $Boot) {

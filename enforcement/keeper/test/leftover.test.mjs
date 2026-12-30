@@ -31,7 +31,7 @@ const setup = async t => {
 
 test('KK15 nothing left: green, and it names where it looked', async t => {
   const { put, run } = await setup(t)
-  put('project/.env', `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/x\nSTAGING=postgres://postgres.${OTHER}:pw@pooler.example.com/x\nPUBLIC=${jwt('anon', REF)}\n`)
+  put('project/.env', `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/x\nB=postgres://u:p@localhost/x\nC=postgres://u:p@[::1]:5432/x\nD=postgres://u:p@db:5432/x\nSTAGING=postgres://postgres.${OTHER}:pw@pooler.example.com/x\nPUBLIC=${jwt('anon', REF)}\n`)
   const { code, out } = await run()
   assert.equal(code, 0, out)
   assert.match(out, /Looked in/); assert.match(out, /\.env/); assert.match(out, /history/i)
@@ -39,7 +39,9 @@ test('KK15 nothing left: green, and it names where it looked', async t => {
 })
 
 test('KK15 what it cannot judge is not called clean', async t => {
-  for (const [text, shown] of [['PAYMENT_SECRET=abc', 'PAYMENT_SECRET'], ['URL=postgres://admin:hidden-pw@db.example.com:5432/x', 'db.example.com']]) {
+  for (const [text, shown] of [['PAYMENT_SECRET=abc', 'PAYMENT_SECRET'], ['URL=postgres://admin:hidden-pw@db.example.com:5432/x', 'db.example.com'],
+    ['URL=postgresql://postgres:hidden-pw@[2a05:d014::1]:5432/x', '2a05:d014::1'], ['URL=postgres://u:hidden-pw@prod-db/a', 'prod-db'],
+    ['URL=postgresql+asyncpg://u:hidden-pw@db.example.com/a', 'db.example.com'], ['URL=postgres://u:hidden-pw@127.0.0.1,db.example.com/a', 'db.example.com']]) {
     const { put, run } = await setup(t)
     put('project/.env', text)
     const { code, out } = await run()

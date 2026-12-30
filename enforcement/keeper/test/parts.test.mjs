@@ -70,7 +70,7 @@ test('KK9 SQL: nothing hides behind quotes and comments', () => {
   assert.deepEqual(kinds("select E'\\'; drop table a; --'; drop table b"), ['SELECT', 'DROP TABLE b !'])
   assert.deepEqual(kinds("select '\\'; drop table a; --'"), ['SELECT', 'DROP TABLE a !'])
   assert.deepEqual(kinds('do $x$ begin drop table a; end $x$; select $$;$$'), ['DO !', 'SELECT'])
-  assert.deepEqual(kinds('with d as (delete from t returning *) select * from d'), ['WITH t !'])
+  assert.deepEqual(kinds('with d as (delete from t returning *) select * from d'), ['WITH t reads d !'])
   assert.deepEqual(kinds('explain analyze delete from t'), ['EXPLAIN t !'])
   assert.deepEqual(kinds('create function f() returns void language sql as $$ delete from t $$'), ['CREATE FUNCTION f !'])
   assert.deepEqual(kinds('frobnicate t'), ['FROBNICATE t !'])
@@ -88,11 +88,12 @@ test('KK9 SQL: a call of an unknown function is marked and named', () => {
   assert.deepEqual(kinds("select cron.schedule('x', '* * * * *', 'delete from t')"), ['SELECT cron.schedule() !'])
   assert.deepEqual(kinds('select delete_all()'), ['SELECT delete_all() !'])
   assert.deepEqual(kinds('select "count"(1), public.now(), pg_catalog.now(), key()'), ['SELECT "count"(), public.now(), key() !'])
-  assert.deepEqual(kinds('select * from a join b on wipe(1)'), ['SELECT wipe() !'])
+  assert.deepEqual(kinds('select * from a join b on wipe(1)'), ['SELECT wipe() reads a, b !'])
   assert.deepEqual(kinds('insert into t (a, b) values (now(), wipe())'), ['INSERT t wipe() !'])
   assert.deepEqual(kinds('create table t (a int default wipe())'), ['CREATE TABLE t wipe() !'])
   assert.deepEqual(kinds('create index i on t (wipe(a))'), ['CREATE INDEX t wipe() !'])
-  for (const text of ['insert into t (a, b) select count(*), coalesce(max(b), 0) from x where a in (1, 2) group by (c)',
+  for (const text of ['insert into t (a, b) values (coalesce(1, 0), 2)', 'select count(*), coalesce(max(b), 0) from x where a in (1, 2) group by (c)',
+    'create table q partition of p for values from (1) to (2)', 'create table t (a text, check (trim(both from a) is distinct from b))',
     'create table if not exists a.t (id uuid primary key default gen_random_uuid(), n numeric(10, 2) not null check (n > 0), at timestamptz default now(), o int references b (id) on delete cascade, unique (n), foreign key (o) references c.b (id))',
     'create unique index concurrently if not exists i on only a.t using btree (lower(n)) where (n > 1)', "create type e as enum ('a')", 'create table p (a int) partition by range (a)',
     'select row_number() over (partition by a), sum(a) filter (where a > 1) from t', 'set local lock_timeout = 5']) {
@@ -107,7 +108,29 @@ test('KK9 SQL: every table is named, CASCADE is shown', () => {
   assert.deepEqual(kinds('grant select on a, b.c to anon; grant all on all tables in schema public to anon; grant admin, boss to x'),
     ['GRANT a, b.c !', 'GRANT all tables in schema public !', 'GRANT admin, boss !'])
   assert.deepEqual(kinds('with a as (delete from x), b as (update y set z = 1), c as (insert into w values (1)) select 1'), ['WITH x, y, w !'])
-  assert.deepEqual(kinds('merge into t using s on t.a = s.a when matched then delete'), ['MERGE t !'])
+  assert.deepEqual(kinds('merge into t using s on t.a = s.a when matched then delete'), ['MERGE t reads s !'])
+  assert.deepEqual(kinds('create table x as with d as (delete from customers returning *) select 1'), ['CREATE TABLE x, customers !'])
+  assert.deepEqual(kinds('drop table if exists customers, update cascade'), ['DROP TABLE customers, update CASCADE !'])
+  assert.deepEqual(kinds('drop owned by app, b; refresh materialized view concurrently mv; reassign owned by a to b'), ['DROP OWNED app, b !', 'REFRESH mv !', 'REASSIGN a !'])
+  assert.deepEqual(kinds('alter table t set unlogged'), ['ALTER TABLE t !'])
+})
+
+test('KK9 SQL: what is read is named, a copy of it is marked', () => {
+  assert.deepEqual(kinds('insert into notes select s from vault.secrets'), ['INSERT notes reads vault.secrets !'])
+  assert.deepEqual(kinds('insert into notes values ((select s from vault.secrets))'), ['INSERT notes reads vault.secrets !'])
+  assert.deepEqual(kinds('insert into notes table vault.secrets'), ['INSERT notes reads vault.secrets !'])
+  assert.deepEqual(kinds('insert into trim (select s from vault.secrets)'), ['INSERT trim reads vault.secrets !'])
+  assert.deepEqual(kinds('create table pub as select * from vault.secrets'), ['CREATE TABLE pub reads vault.secrets !'])
+  assert.deepEqual(kinds('create table pub as table vault.secrets'), ['CREATE TABLE pub reads vault.secrets !'])
+  assert.deepEqual(kinds('select * into pub from vault.secrets'), ['SELECT pub reads vault.secrets !'])
+  assert.deepEqual(kinds('create schema s create view v as select * from vault.secrets'), ['CREATE SCHEMA s reads vault.secrets !'])
+  assert.deepEqual(kinds('create schema s create table t (a int)'), ['CREATE SCHEMA s !'])
+  assert.deepEqual(kinds('select * from a x, only (b), lateral (select 1 from c) y, (d cross join "E") join f using (id), g where h in (1, 2)'), ['SELECT reads a, b, d, g, c, "E", f'])
+  assert.deepEqual(kinds('select extract(day from at), substring(n from 2), a is not distinct from b from t'), ['SELECT reads t'])
+  assert.deepEqual(kinds('select extract(day from (select at from vault.secrets))'), ['SELECT reads vault.secrets'])
+  assert.deepEqual(kinds('select 1 as values from vault.secrets'), ['SELECT reads vault.secrets'])
+  assert.deepEqual(kinds('delete from t using a, b where t.x = a.x'), ['DELETE t reads b, a !'])
+  assert.deepEqual(kinds('update t set a = s.a from vault.secrets s'), ['UPDATE t reads vault.secrets !'])
 })
 
 test('KK9 SQL: a changed column type and settings are marked', () => {
@@ -118,7 +141,7 @@ test('KK9 SQL: a changed column type and settings are marked', () => {
 })
 
 test('KK6 SQL: client commands and unclosed text are refused', () => {
-  for (const bad of ['\\! calc', 'select 1;\n\\copy t to x', 'select 1 \\gexec', '\\getenv a B', "select 'x", 'select $$x', 'select "x', 'select /* x',
+  for (const bad of ['drop table U&"customers" cascade', `select u&"delete!005fall" uescape '!' ()`, "select U&'a'", '\\! calc', 'select 1;\n\\copy t to x', 'select 1 \\gexec', '\\getenv a B', "select 'x", 'select $$x', 'select "x', 'select /* x',
     'set "standard_conforming_strings" = off', 'copy t from stdin', "copy t to program 'x'", "copy t from '/etc/x'", 'select 1\0', '', ' -- nothing']) {
     assert.throws(() => readSql(bad), e => e.code === 'bad-sql', JSON.stringify(bad))
   }
@@ -143,6 +166,14 @@ test('KK6 imports: pinned or in the bundle', () => {
   no('const x = await import("npm:zod")')
   no('const x = await import(name)')
   no('const x = await import(/* a */ `npm:${n}`)')
+  for (const end of ['\r', '\u2028', '\u2029']) {
+    no(`import x from//c${end}"https://evil.example/a.ts"`); no(`import//c${end}"npm:zod"`); no(`import//c${end}("npm:zod")`)
+  }
+  no('import.defer("https://evil.example/a.ts")'); no('import /* a */ . source("https://evil.example/a.ts")')
+  ok('const u = import.meta.url, v = import. /**/ meta')
+  const start = Date.now()
+  ok(`import ${'/**/'.repeat(5000)} x`)
+  assert.ok(Date.now() - start < 5000, 'comments do not stop the keeper')
   no('import x from "zod"')
   no('import x from "\\u006epm:zod"')
   no('import x from "npm:\\\nzod"')

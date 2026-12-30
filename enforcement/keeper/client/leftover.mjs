@@ -28,10 +28,11 @@ const kinds = [
   { name: 'Supabase secret key', find: /\bsb_secret_[\w-]{16,}/g, works: k => first(refs, r => rest(r, k)) },
   { name: 'Supabase service key', find: /\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/g, counts: k => { const p = payload(k); return p.role === 'service_role' && (!refs.length || !p.ref || refs.includes(p.ref)) },
     works: k => { const { ref } = payload(k); return /^[a-z0-9]{20}$/.test(ref ?? '') ? rest(ref, k) : null } },
-  { name: 'database address with a password', find: /\bpostgres(?:ql)?:\/\/[^\s:@/"'`]+:[^\s"'`]+@[^\s"'`]+/g,
+  { name: 'database address with a password', find: /\bpostgres(?:ql)?(?:\+\w+)?:\/\/[^\s:@/"'`]+:[^\s"'`]+@[^\s"'`]+/g,
     counts: (k, where) => {
-      const host = k.slice(k.lastIndexOf('@') + 1).split(/[:/?]/)[0]
-      if (!host.includes('.') || /^127\./.test(host)) return false
+      const host = /^(?:\[[^\]]*\]|[^:/?])*/.exec(k.slice(k.lastIndexOf('@') + 1))[0]
+      // this machine, and the usual names inside Docker
+      if (/^(localhost|127(\.\d+){3}|\[::1\]|0\.0\.0\.0|host\.docker\.internal|db|postgres)$/i.test(host) && !/[?&]host/i.test(k)) return false
       if (!refs.length || refs.some(r => k.includes(r))) return true
       if (!/postgres\.[a-z0-9]{20}:|@db\.[a-z0-9]{20}\.supabase\./.test(k)) unjudged.add(`a database address with a password, server ${host}, in ${where}`)
       return false // it names another project
