@@ -29,6 +29,7 @@ export const checkImports = (files, entry) => {
     let o
     try { o = JSON.parse(text) } catch { bad() }
     if (['scopes', 'importMap', 'links', 'patch', 'workspace'].some(k => Object.hasOwn(o ?? {}, k))) bad()
+    if (Object.keys(o?.compilerOptions ?? {}).some(k => /^jsx|^types$/.test(k))) bad()
     for (const [k, v] of Object.entries(o?.imports ?? {})) {
       if (typeof v !== 'string' || !(v.endsWith('/') && /^\.\.?\//.test(v) || good(v, name))) bad()
       map[k] = v
@@ -36,7 +37,8 @@ export const checkImports = (files, entry) => {
   }
   for (const [name, text] of Object.entries(files)) {
     if (!/\.[cm]?[jt]sx?$/.test(name)) continue
-    const specs = [...text.matchAll(new RegExp(`\\b(?:from|import)${gap}(["'])(.*?)\\1`, 'g'))].map(m => m[2])
+    if (/@jsxImportSource|@deno-types|@ts-types|\/\/\/\s*<reference/i.test(text)) bad() // these load code too
+    const specs = [...text.matchAll(new RegExp(`\\b(?:from|import)${gap}(["'])([\\s\\S]*?)\\1`, 'g'))].map(m => m[2])
     for (const m of text.matchAll(new RegExp(`\\bimport${gap}\\(${gap}`, 'g'))) {
       const rest = /^(["'])([^"'\n]*)\1\s*[,)]/.exec(text.slice(m.index + m[0].length))
       if (!rest) bad()

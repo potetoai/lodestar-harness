@@ -19,18 +19,21 @@ const sqlRead = {
     const sql = await connect(key, { connection: { default_transaction_read_only: true, statement_timeout: (def.limit ?? 30) * 1000 } })
     try {
       return await sql.begin('read only', async tx => {
-        const [who] = await tx`select r.rolsuper or r.rolbypassrls or r.rolcreaterole or r.rolcreatedb or r.rolreplication or exists (
+        // with every role that this login could take on with SET ROLE
+        const [who] = await tx`select bool_or(r.rolsuper or r.rolbypassrls or r.rolcreaterole or r.rolcreatedb or r.rolreplication
+            or r.rolname in ('pg_execute_server_program', 'pg_write_server_files', 'pg_write_all_data') or exists (
             select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
             where c.relkind in ('r', 'p', 'v', 'm', 'f') and n.nspname not in ('pg_catalog', 'information_schema')
-              and n.nspname not like 'pg\\_%' and has_schema_privilege(n.oid, 'usage')
-              and (has_table_privilege(c.oid, 'insert') or has_table_privilege(c.oid, 'update')
-                or has_table_privilege(c.oid, 'delete') or has_table_privilege(c.oid, 'truncate'))) as writes
-          from pg_roles r where r.rolname = current_user`
+              and n.nspname not like 'pg\\_%' and has_schema_privilege(r.oid, n.oid, 'usage')
+              and (has_table_privilege(r.oid, c.oid, 'insert') or has_table_privilege(r.oid, c.oid, 'update')
+                or has_table_privilege(r.oid, c.oid, 'delete') or has_table_privilege(r.oid, c.oid, 'truncate')))) as writes
+          from pg_roles r where pg_has_role(current_user, r.oid, 'member')`
         if (who?.writes !== false) throw new Known('login-can-write')
         for (const table of def.secretTables ?? []) {
-          const [t] = await tx`select has_table_privilege(c.oid, 'select') or has_any_column_privilege(c.oid, 'select') as reads
-            from pg_class c where c.oid = to_regclass(${table})`
-          if (t?.reads) throw new Known('login-reads-secrets')
+          const [t] = await tx`select bool_or(has_table_privilege(r.oid, c.oid, 'select') or has_any_column_privilege(r.oid, c.oid, 'select')) as reads
+            from pg_class c join pg_namespace n on n.oid = c.relnamespace, pg_roles r
+            where array[n.nspname::text, c.relname::text] = parse_ident(${table}) and pg_has_role(current_user, r.oid, 'member')`
+          if (t?.reads !== false) throw new Known(t?.reads ? 'login-reads-secrets' : 'no-secret-table') // a misspelt name protects nothing
         }
         // one fetch of a cursor: the row limit holds on the server; leaving the loop closes the cursor
         for await (const rows of tx.unsafe(def.query, Object.keys(def.args ?? {}).map(k => args[k] ?? null)).cursor(def.rows ?? 100)) return [...rows]
@@ -46,16 +49,24 @@ const sqlWrite = {
   check: (def, r) => { for (const text of Object.values(r.files)) readSql(text) },
   describe: files => Object.entries(files).flatMap(([name, text]) =>
     [{ text: name }, ...readSql(text).map(s => ({ text: `${s.kind} ${s.table}`, danger: s.danger }))]),
-  async run({ files, key }) {
+  async run({ def, files, key }) {
     const [text] = Object.values(files)
     const statements = readSql(text)
-    const sql = await connect(key)
+    // The server stops before the job reaches its limit: then the end is known. And it reads quotes as sql.mjs does.
+    const ms = Math.max(1, (def.limit ?? 60) - 5) * 1000
+    const sql = await connect(key, { connection: { statement_timeout: ms, standard_conforming_strings: 'on' } })
+    let before = ''
     try {
-      try { await sql`select 1` } catch { throw new Known('no-connection') } // nothing was sent yet
-      await sql.unsafe(text).simple()
+      let server
+      try { [server] = await sql`select current_setting('server_version_num')::int as version, current_setting('standard_conforming_strings') as strings` } catch { throw new Known('no-connection') } // nothing was sent yet
+      if (server.strings !== 'on') throw new Known('no-connection')
+      // many statements are one transaction, with one limit for all of them
+      if (server.version >= 170000 && statements.length > 1 && !ownTransaction(statements)) before = `set local transaction_timeout = ${ms}; `
+      await sql.unsafe(before + text).simple()
       return { statements: statements.length }
     } catch (e) {
       // the whole file is one transaction, unless it has its own commands for that
+      if (Number(e?.position) > before.length) e.position = Number(e.position) - before.length
       throw e instanceof Known ? e : sqlError(e, ownTransaction(statements))
     } finally { await sql.end({ timeout: 2 }).catch(() => {}) }
   },

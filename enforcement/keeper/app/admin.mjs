@@ -38,11 +38,11 @@ const list = (v, test = text) => Array.isArray(v) && v.length > 0 && v.every(tes
 const number = (v, max) => Number.isInteger(v) && v > 0 && v <= max
 const rules = {
   type: v => Object.hasOwn(types, v), key: v => /^[a-z][A-Za-z0-9_]{0,30}$/.test(v), target: text, fields: v => list(v), rows: v => number(v, 1000), limit: v => number(v, 3600),
-  query: text, secretTables: v => list(v), ref: v => /^[a-z0-9-]{1,40}$/.test(v), verifyJwt: v => typeof v === 'boolean',
+  query: text, secretTables: v => Array.isArray(v) && v.every(t => /^(\w+|"[^"]+")\.(\w+|"[^"]+")$/.test(t)), ref: v => /^[a-z0-9-]{1,40}$/.test(v), verifyJwt: v => typeof v === 'boolean',
   args: v => isObject(v) && Object.values(v).every(a => isObject(a) && (list(a.values) || ['date', 'month', 'number', 'name', 'uuid'].includes(a.format))),
   files: v => isObject(v) && /^[\w./-]+$/.test(v.folder ?? '') && list(v.ext, e => /^\.\w+$/.test(e)) && (v.max === undefined || number(v.max, 200)),
 }
-const needs = { 'sql-read': ['query', 'fields'], 'sql-write': ['target', 'files'], 'function-deploy': ['target', 'files', 'ref'] }
+const needs = { 'sql-read': ['query', 'fields', 'secretTables'], 'sql-write': ['target', 'files'], 'function-deploy': ['target', 'files', 'ref'] }
 const checkJobs = jobs => {
   if (!isObject(jobs) || !Object.keys(jobs).length) fail('The file holds no jobs.')
   for (const [name, def] of Object.entries(jobs)) {

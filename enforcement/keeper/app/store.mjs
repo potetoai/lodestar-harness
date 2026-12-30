@@ -9,12 +9,12 @@ export const at = (...p) => path.join(root, ...p)
 export const config = JSON.parse(fs.readFileSync(at('config.json'), 'utf8'))
 export const limits = { approval: 30 * 60e3, send: 20e3, retry: 30e3, giveUp: 60 * 60e3, waiting: 10, reads: 3, bytes: 2e6, ...config.limits }
 
-export const save = (file, data) => {
+export const save = (file, data, tries = 40) => {
   const fd = fs.openSync(`${file}.tmp`, 'w')
   try { fs.writeFileSync(fd, typeof data === 'string' ? data : JSON.stringify(data)); fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
   for (let i = 0; ; i++) { // a reader on Windows can hold the old file for a moment
     try { return fs.renameSync(`${file}.tmp`, file) } catch (e) {
-      if (i >= 40 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e
+      if (i >= tries || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25)
     }
   }

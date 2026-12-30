@@ -2,6 +2,7 @@
 import { describe, it as test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { KEY, TOKEN, keeper, sleep, until } from './harness.mjs'
 
 const opts = { timeout: 60000 }
@@ -28,25 +29,27 @@ test('KK3 refused requests load no key and run nothing', opts, async t => {
   const k = await keeper(t)
   fs.rmSync(k.at('keys', 'shop.json'))
   const bad = [k.ask('nope'), k.ask('look', { name: '--x' }), k.ask('look', { name: 'a' }, { query: 'x' })]
-  k.put('big', JSON.stringify({ project: 'shop', job: 'look', args: { name: 'a'.repeat(5e6) } }))
-  k.put('broken', '{')
-  fs.mkdirSync(k.at('inbox', 'folder.json'))
+  const [big, broken, folder] = [randomUUID(), randomUUID(), randomUUID()]
+  k.put(big, JSON.stringify({ project: 'shop', job: 'look', args: { name: 'a'.repeat(5e6) } }))
+  k.put(broken, '{')
+  fs.mkdirSync(k.at('inbox', `${folder}.json`))
   assert.equal(await k.start().ended, 0)
   assert.deepEqual(bad.map(i => k.status(i).code), ['unknown-job', 'bad-argument', 'malformed'])
-  assert.equal(k.status('big').code, 'too-big')
-  assert.equal(k.status('broken').code, 'malformed')
-  assert.equal(k.status('folder').code, 'malformed')
+  assert.equal(k.status(big).code, 'too-big')
+  assert.equal(k.status(broken).code, 'malformed')
+  assert.equal(k.status(folder).code, 'malformed')
   assert.deepEqual(k.calls(), [])
 })
 
 test('KK4 a link in the inbox is refused', opts, async t => {
   const k = await keeper(t)
   fs.writeFileSync(k.at('other.txt'), JSON.stringify({ project: 'shop', job: 'look', args: { name: 'a' } }))
-  try { fs.symlinkSync(k.at('other.txt'), k.at('inbox', 'link.json')) } catch { return t.skip('no right to make links') }
-  fs.linkSync(k.at('other.txt'), k.at('inbox', 'hard.json'))
+  const link = randomUUID(), hard = randomUUID()
+  try { fs.symlinkSync(k.at('other.txt'), k.at('inbox', `${link}.json`)) } catch { return t.skip('no right to make links') }
+  fs.linkSync(k.at('other.txt'), k.at('inbox', `${hard}.json`))
   assert.equal(await k.start().ended, 0)
-  assert.equal(k.status('link').code, 'malformed')
-  assert.equal(k.status('hard').code, 'malformed')
+  assert.equal(k.status(link).code, 'malformed')
+  assert.equal(k.status(hard).code, 'malformed')
   assert.ok(fs.existsSync(k.at('other.txt')))
 })
 
@@ -143,7 +146,7 @@ test('KK11 no network means no', opts, async t => {
   assert.deepEqual(k.calls(), ['begin r1', 'end r1'])
 })
 
-test('KK11 one write per project at a time; reads and other projects go on', opts, async t => {
+test('KK11 one write at a time, over all projects; reads go on', opts, async t => {
   const k = await keeper(t)
   k.start()
   const a = k.ask('change', { name: 'w1', ms: '2500' }), b = k.ask('change', { name: 'w2' }), c = k.ask('change', { name: 'w3' }, { project: 'blog' })
@@ -151,12 +154,11 @@ test('KK11 one write per project at a time; reads and other projects go on', opt
   await k.reach(a, 'running')
   await k.approve('w2'); await k.approve('w3')
   const r = k.ask('look', { name: 'r1' })
-  await k.reach(r, 'done'); await k.reach(c, 'done')
+  await k.reach(r, 'done'); await k.reach(c, 'approved')
   assert.equal(k.status(a).state, 'running')
   assert.equal(k.status(b).state, 'approved')
-  await k.reach(b, 'done')
-  const calls = k.calls()
-  assert.ok(calls.indexOf('end w1') < calls.indexOf('begin w2'))
+  await k.reach(b, 'done'); await k.reach(c, 'done')
+  assert.deepEqual(k.calls().filter(x => /w\d/.test(x)).map(x => x.split(' ')[0]), ['begin', 'end', 'begin', 'end', 'begin', 'end'])
 })
 
 test('KK11 a killed keeper: the write runs once, is reported, the approved one behind it ends', opts, async t => {
@@ -249,8 +251,7 @@ test('KK11 the cap: more requests get a final status, none is lost', opts, async
 test('KK11 a keeper that crashes again and again stops and says so', opts, async t => {
   const k = await keeper(t)
   const id = k.ask('look', { name: 'r1' })
-  fs.appendFileSync(k.at('app', 'message.mjs'), '\n')
-  fs.writeFileSync(k.at('app', 'machine.mjs'), `${fs.readFileSync(k.at('app', 'machine.mjs'), 'utf8').replace('export const quickCheck = async () => state().quick', 'export const quickCheck = async () => process.exit(9)')}`)
+  k.machine({ crash: 9 })
   const codes = []
   for (let i = 0; i < 6; i++) codes.push(await k.start().ended)
   assert.equal(codes[0], 9)
@@ -345,6 +346,77 @@ test('KK13 closing: waiting requests end, no new ones, a running write goes on',
   const d = k.ask('look', { name: 'r2' })
   await k.start().ended
   assert.equal(k.status(d).code, 'keeper-closing')
+})
+
+test('KK11 a stop between the report and the end of the waiting writes runs none of them', opts, async t => {
+  const k = await keeper(t)
+  const run = k.start(), a = k.ask('change', { name: 'w1' }), b = k.ask('change', { name: 'w2' })
+  await k.message('w1'); await k.message('w2'); await k.reach(a, 'asked'); await k.reach(b, 'asked')
+  run.p.kill('SIGKILL'); await run.ended
+  const change = (id, o) => { const f = k.at('work', 'records', `${id}.json`); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), ...o })) }
+  change(a, { state: 'unknown', reported: false, since: Date.now(), ended: Date.now() })
+  change(b, { state: 'approved', approvedAt: Date.now() })
+  await k.start().ended
+  assert.equal(k.status(b).code, 'last-write-unknown')
+  assert.equal(k.status(a).state, 'unknown', 'the answer that was not written comes at the next start')
+  assert.deepEqual(k.calls(), [])
+})
+
+test('KK11 an answer that the agent holds does not stop the keeper', opts, async t => {
+  const k = await keeper(t)
+  const a = randomUUID(), b = k.ask('look', { name: 'r2' })
+  fs.mkdirSync(k.at('outbox', `${a}.json`)) // cannot be replaced
+  k.put(a, JSON.stringify({ project: 'shop', job: 'look', args: { name: 'r1' } }))
+  const run = k.start()
+  await k.reach(b, 'done')
+  await until('r1 ran', () => k.calls().includes('end r1'))
+  fs.rmdirSync(k.at('outbox', `${a}.json`))
+  await k.reach(a, 'done')
+  assert.equal(await run.ended, 0)
+})
+
+test('KK3 only a request with a proper name is read', opts, async t => {
+  const k = await keeper(t)
+  for (const name of ['about', 'big', '..', 'a'.repeat(36)]) k.put(name, '{')
+  assert.equal(await k.start().ended, 0)
+  assert.deepEqual(fs.readdirSync(k.at('outbox')), [])
+})
+
+test('KK11 KK2 ending a write neither ends a check nor makes it fail', opts, async t => {
+  const k = await keeper(t, { shop: { slowchange: { type: 'made-up-write', key: 'main', target: 'production', limit: 1, args: { name: { format: 'name' }, ms: { format: 'number' } } } } })
+  k.machine({ slow: 700 })
+  k.start()
+  const w = k.ask('slowchange', { name: 'w1', ms: '20000' })
+  await k.approve('w1'); await k.reach(w, 'running')
+  const reads = []
+  for (let i = 0; i < 6; i++) { reads.push(k.ask('look', { name: `r${i}` })); await sleep(300) }
+  await k.reach(w, 'unknown')
+  for (const r of reads) await k.reach(r, 'done')
+})
+
+test('KK8 settings that changed while the question was open: the job does not run', opts, async t => {
+  const k = await keeper(t)
+  k.start()
+  const id = k.ask('change', { name: 'w1' }), m = await k.message('w1')
+  const c = JSON.parse(fs.readFileSync(k.at('config.json'), 'utf8'))
+  c.projects.shop.jobs.change.target = 'another'
+  fs.writeFileSync(k.at('config.json'), JSON.stringify(c))
+  k.tg.press(m.id, m.yes)
+  assert.equal((await k.reach(id, 'failed')).code, 'changed')
+  assert.deepEqual(k.calls(), [])
+})
+
+test('KK9 what does not fit into the message is refused; equal lines are one', opts, async t => {
+  const k = await keeper(t)
+  k.start()
+  const sql = f => ({ files: { 'db/1_a.sql': Array.from({ length: 300 }, (_, i) => f(i)).join('\n') } })
+  const id = k.ask('migrate', {}, sql(i => `drop table some_long_name_${i};`))
+  assert.equal((await k.reach(id, 'refused')).code, 'too-much-to-show')
+  assert.equal(k.tg.sent().length, 0)
+  k.ask('migrate', {}, sql(() => 'delete from t;'))
+  assert.match((await k.message('migrate')).text, /⚠️ DELETE t \(×300\)/)
+  k.ask('migrate', {}, sql(i => i < 30 ? `drop table t${i};` : 'select 1;'))
+  assert.match((await k.message('DROP TABLE t29')).text, /DROP TABLE t0\n/)
 })
 
 test('KK11 a yes that waited too long does not run', opts, async t => {

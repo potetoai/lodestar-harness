@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { Known } from './codes.mjs'
 import { hider } from './hide.mjs'
 import { types } from './jobs.mjs'
-import { at, config, fileOf, load } from './store.mjs'
+import { at, config, fileOf, hashOf, load } from './store.mjs'
 
 const secrets = []
 const addSecret = s => secrets.push(s)
@@ -24,7 +24,9 @@ const detail = d => ({
 let asks = true
 try {
   const r = JSON.parse(fs.readFileSync(0, 'utf8'))
-  const def = config.projects[r.project].jobs[r.job]
+  const def = config.projects[r.project]?.jobs[r.job]
+  // the settings can have changed since the owner said yes to them
+  if (!def || !r.hash || hashOf(r) !== r.hash) { asks = false; throw new Known('changed') }
   const type = types[def.type]
   asks = type.asks
   const key = load(at('keys', `${r.project}.json`), {})[def.key]

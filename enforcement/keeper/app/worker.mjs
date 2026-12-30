@@ -28,13 +28,21 @@ const asks = r => types[config.projects[r.project]?.jobs[r.job]?.type]?.asks !==
 const closing = () => fs.existsSync(at('closing'))
 const later = p => { const q = p.catch(e => log('telegram', e.code ?? 'error')).finally(() => pending.delete(q)); pending.add(q) }
 
-const tell = (id, o) => save(at('outbox', `${id}.json`), { id, ...o, at: new Date().toISOString() })
+// The agent can hold its answer open. That may not stop the keeper: the answer is written later.
+const untold = new Map() // id -> { o, next, since }
+const tell = (id, o) => {
+  try { save(at('outbox', `${id}.json`), { id, ...o, at: new Date().toISOString() }, 4); untold.delete(id) } catch (e) {
+    if (!untold.has(id)) log('answer not written yet', id, e.code)
+    untold.set(id, { o, since: untold.get(id)?.since ?? Date.now(), next: Date.now() + 1000 })
+  }
+}
+const statusOf = ({ state, code, detail, items, result }) => ({ state, code, detail, items, result })
 const set = (r, o) => {
   Object.assign(r, o, { changed: Date.now() })
   save(at('work', 'records', `${r.id}.json`), r)
-  const { state, code, detail, items, result } = r
-  tell(r.id, { state, code, detail, items, result })
-  log(r.id, r.project, r.job, state, code ?? '')
+  const { state } = r
+  tell(r.id, statusOf(r))
+  log(r.id, r.project, r.job, state, r.code ?? '')
   if (r.messageId && state !== 'asked') {
     const next = (edits.get(r.id) ?? Promise.resolve()).catch(() => {}).then(() => telegram.edit(r.messageId, `${r.text}\n\n→ ${w.states[state] ?? state}`))
     edits.set(r.id, next)
@@ -73,10 +81,13 @@ const lock = async () => {
 }
 
 // --- writes that were cut off (KK11)
+// The waiting writes end first: whatever stops the keeper in between, none of them can run later.
 const unknown = r => {
-  final(r, 'unknown', 'check-production', { reported: false, since: Date.now() })
-  endOpen('last-write-unknown', {}, o => o.project === r.project && asks(o))
+  const since = Date.now()
+  endBehind({ project: r.project, since })
+  final(r, 'unknown', 'check-production', { reported: false, since })
 }
+const endBehind = ({ project, since }) => endOpen('last-write-unknown', {}, o => o.project === project && asks(o) && o.received <= since)
 const lastUnknown = project => all(r => r.project === project && asks(r) && ['done', 'unknown'].includes(r.state)).sort((a, b) => b.ended - a.ended)[0]?.state === 'unknown'
 const report = async r => {
   tried.set(r.id, Date.now())
@@ -87,6 +98,7 @@ const reporting = new Set()
 const unreported = () => all(r => r.state === 'unknown' && !r.reported)
 const again = r => (r.tries ?? 1) >= 2 ? final(r, 'failed', 'cut-off') : set(r, { state: 'accepted' })
 const recover = async () => {
+  for (const r of all(r => r.state === 'unknown')) endBehind(r)
   const cut = all(r => r.state === 'running')
   if (!cut.length) return
   await sweep()
@@ -98,7 +110,11 @@ const take = name => {
   const file = at('inbox', name), id = name.slice(0, -5)
   if (!records.has(id)) {
     try {
-      const text = readOnce(file, limits.bytes)
+      let text
+      try { text = readOnce(file, limits.bytes) } catch (e) {
+        if (e.code === 'ENOENT') return
+        throw e instanceof Known ? e : new Known('malformed') // whatever the agent put there
+      }
       const { def, files, ...r } = readRequest(text, config)
       const type = types[def.type]
       if (!type) throw new Known('unknown-job')
@@ -113,22 +129,25 @@ const take = name => {
       set(record, { state: 'accepted' })
       if (blocked) final(record, 'failed', 'machine-check', { items: blocked })
     } catch (e) {
-      if (e.code === 'ENOENT') return
-      if (!(e instanceof Known) && !['EPERM', 'EACCES', 'EBUSY', 'EISDIR'].includes(e.code)) throw e
-      tell(id, { state: 'refused', code: e instanceof Known ? e.code : 'malformed' })
+      if (!(e instanceof Known)) throw e
+      tell(id, { state: 'refused', code: e.code })
       log('refused', id, e.code)
     }
   }
   try { fs.lstatSync(file).isDirectory() ? fs.rmdirSync(file) : fs.unlinkSync(file) } catch (e) { if (e.code !== 'ENOENT') stuck.add(name) }
 }
-const inbox = () => fs.readdirSync(at('inbox')).filter(n => /^(?!(?:con|prn|aux|nul|com\d|lpt\d)\.)[a-z0-9-]{1,40}\.json$/.test(n) && !stuck.has(n))
+const inbox = () => fs.readdirSync(at('inbox')).filter(n => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json$/.test(n) && !stuck.has(n))
 
 // --- the question to the owner (KK8 to KK10)
 const asking = new Set()
 const ask = async r => {
   const def = config.projects[r.project].jobs[r.job]
   const files = Object.fromEntries(r.files.map((name, n) => [name, fs.readFileSync(fileOf(r.id, n), 'utf8')]))
-  const text = question(config, r, def, types[def.type].describe(files, r.args), lastUnknown(r.project))
+  let text
+  try { text = question(config, r, def, types[def.type].describe(files, r.args), lastUnknown(r.project)) } catch (e) {
+    if (!(e instanceof Known)) throw e
+    return final(r, 'refused', e.code)
+  }
   const nonce = randomBytes(16).toString('hex')
   let messageId
   try { messageId = await telegram.send(text, [[w.yes, `y:${nonce}`], [w.no, `n:${nonce}`]]) } catch {
@@ -169,11 +188,19 @@ const listen = async () => {
 }
 
 // --- jobs
-const start = async r => {
-  if (!await judge(false)) return lock()
+// Ending the processes of this account would also end those of a check or a start: one at a time.
+let turn = Promise.resolve()
+const alone = f => { const p = turn.then(f); turn = p.catch(() => {}); return p }
+let failure
+const start = r => alone(async () => {
+  if (blocked || !await judge(false)) return lock()
   if (r.state !== 'accepted' && r.state !== 'approved') return
   if (hashOf(r) !== r.hash) return final(r, 'refused', 'changed')
   if (closing()) return
+  if (asks(r)) {
+    for (const u of all(o => o.state === 'unknown' && o.project === r.project)) endBehind(u)
+    if (r.state !== 'approved') return
+  }
   const def = config.projects[r.project].jobs[r.job]
   set(r, { state: 'running', startedAt: Date.now(), tries: (r.tries ?? 0) + 1 })
   const { SystemRoot, PATH } = process.env
@@ -185,13 +212,10 @@ const start = async r => {
   let out = ''
   child.stdio[3].on('data', d => { if (out.length < 1e6) out += d }).on('error', () => {})
   child.stdin.on('error', () => {})
-  child.stdin.end(JSON.stringify({ id: r.id, project: r.project, job: r.job, args: r.args, files: r.files }))
-  const timer = setTimeout(async () => {
-    run.limit = true
-    if (asks(r)) await sweepAll()
-    child.kill('SIGKILL')
-  }, (def.limit ?? 60) * 1000)
-  run.ended = new Promise(done => child.once('error', done).once('close', done)).then(async () => {
+  child.stdin.end(JSON.stringify({ id: r.id, project: r.project, job: r.job, args: r.args, files: r.files, hash: r.hash }))
+  const timer = setTimeout(() => { run.limit = true; child.kill('SIGKILL') }, (def.limit ?? 60) * 1000)
+  // after its limit a child of it could still hold the pipe, and "close" would not come
+  run.ended = new Promise(done => child.once('error', done).once('close', done).once('exit', () => run.limit && done())).then(async () => {
     clearTimeout(timer)
     let o = {}
     try { o = JSON.parse(out) } catch {}
@@ -203,18 +227,18 @@ const start = async r => {
     else if (run.swept) again(r)
     else final(r, 'failed', 'job-failed')
     running.delete(r.id)
-  })
-}
+  }).catch(e => { failure ??= e })
+})
 // Ends every other process of the keeper's account; read jobs that are hit start again.
-const sweepAll = async except => {
+const sweepAll = except => alone(async () => {
   for (const [id, run] of running) if (id !== except) run.swept = true
   await sweep()
   for (const [id, run] of running) if (id !== except && !asks(records.get(id))) run.child.kill('SIGKILL')
-}
+})
 
 // --- the loop
 const purge = () => {
-  const old = (d, ms, f) => { for (const n of fs.readdirSync(at(d))) { const p = at(d, n); if (Date.now() - fs.lstatSync(p).mtimeMs > ms) try { f(p, n) } catch {} } }
+  const old = (d, ms, f) => { for (const n of fs.readdirSync(at(d))) try { const p = at(d, n); if (Date.now() - fs.lstatSync(p).mtimeMs > ms) f(p, n) } catch {} }
   old('outbox', 7 * day, p => fs.unlinkSync(p))
   old('inbox', day, (p, n) => { if (n.endsWith('.tmp')) fs.unlinkSync(p) })
   old('work/temp', day, p => fs.rmSync(p, { recursive: true, force: true }))
@@ -224,7 +248,7 @@ const purge = () => {
     fs.rmSync(at('work', 'records', `${r.id}.json`)); records.delete(r.id)
   }
 }
-const idle = () => !inbox().length && !running.size && !pending.size && !asking.size && !all(r => open.has(r.state)).length
+const idle = () => !inbox().length && ![...untold.values()].some(u => Date.now() - u.since < limits.retry) && !running.size && !pending.size && !asking.size && !all(r => open.has(r.state)).length
   && (closing() || !unreported().some(r => Date.now() - r.since < limits.giveUp))
 
 export const main = async off => {
@@ -239,12 +263,17 @@ export const main = async off => {
     return
   }
   await recover()
+  for (const r of all(r => Date.now() - r.changed < 7 * day)) { // an answer that the last run could not write
+    let told
+    try { told = load(at('outbox', `${r.id}.json`), {}) } catch {}
+    if (told?.state !== r.state) tell(r.id, statusOf(r))
+  }
   await checkMachine()
   purge()
-  let failure
   const go = p => p.catch(e => { failure ??= e })
   while (!failure) {
     for (const n of inbox()) take(n)
+    for (const [id, u] of untold) if (Date.now() > u.next) tell(id, u.o)
     if (closing()) endOpen('keeper-closing')
     for (const r of all(r => r.state === 'asked' && Date.now() > r.sentAt + limits.approval)) final(r, 'expired')
     // a yes does not wait for ever: a machine that slept must not write hours later
@@ -255,7 +284,7 @@ export const main = async off => {
     if (!blocked) {
       for (const r of all(r => r.state === 'accepted' && !asks(r))) if (all(o => o.state === 'running' && !asks(o)).length < limits.reads) await start(r)
       for (const r of all(r => r.state === 'approved').sort((a, b) => a.approvedAt - b.approvedAt)) {
-        if (r.state === 'approved' && !all(o => o.state === 'running' && o.project === r.project && asks(o)).length) await start(r)
+        if (r.state === 'approved' && !all(o => o.state === 'running' && asks(o)).length) await start(r) // one write at a time: ending a cut-off one ends all processes
       }
     }
     if (idle()) break

@@ -1,4 +1,6 @@
 // KK9: the texts for the owner, built by the keeper from its own copy.
+import { Known } from './codes.mjs'
+
 const words = {
   en: {
     ask: 'Write to production?', project: 'Project', job: 'Job', target: 'Target', args: 'Arguments', does: 'It does', files: 'Files', more: n => `and ${n} more`,
@@ -24,7 +26,7 @@ export const clean = (text, max = 80) => {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s
 }
 
-// lines: [{ text, danger }] from the job type
+// lines: [{ text, danger }] from the job type. All marked lines are shown, or the request is refused.
 export const question = (config, r, def, lines, lastUnknown) => {
   const w = texts(config)
   const head = [w.ask, '', `${w.project}: ${clean(r.project)}`, `${w.job}: ${clean(r.job)}`, `${w.target}: ${clean(def.target ?? '?')}`]
@@ -33,10 +35,18 @@ export const question = (config, r, def, lines, lastUnknown) => {
   head.push(`#${r.hash.slice(0, 12)}`)
   if (lastUnknown) head.push('', w.last)
   if (lines.length) head.push('', `${w.does}:`)
-  const sorted = [...lines.filter(l => l.danger), ...lines.filter(l => !l.danger)]
-  const shown = sorted.slice(0, 25).map(l => `${l.danger ? '⚠️ ' : '• '}${clean(l.text)}`)
-  if (sorted.length > shown.length) shown.push(w.more(sorted.length - shown.length) + (sorted[shown.length].danger ? ' ⚠️' : ''))
-  if (lines.some(l => l.danger)) shown.push('', w.danger)
-  return [...head, ...shown].join('\n')
+  const counts = new Map()
+  for (const l of [...lines.filter(l => l.danger), ...lines.filter(l => !l.danger)]) {
+    const line = l.danger ? `⚠️ ${clean(l.text, 5000)}` : `• ${clean(l.text)}`
+    counts.set(line, (counts.get(line) ?? 0) + 1)
+  }
+  const all = [...counts].map(([line, n]) => n > 1 ? `${line} (×${n})` : line)
+  const marked = all.filter(l => l.startsWith('⚠️')).length
+  const shown = all.slice(0, Math.max(marked, 25))
+  if (all.length > shown.length) shown.push(w.more(all.length - shown.length))
+  if (marked) shown.push('', w.danger)
+  const text = [...head, ...shown].join('\n')
+  if (text.length > 3800) throw new Known('too-much-to-show') // Telegram takes 4096, and the state is added later
+  return text
 }
 export const cutOff = (config, r) => `${texts(config).cut}\n${clean(r.project)} / ${clean(r.job)} #${r.hash.slice(0, 12)}\n(unknown)`

@@ -31,5 +31,8 @@ export const hider = given => {
     : Array.isArray(v) ? v.map(hide)
     : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [hide(k), hide(x)]))
     : v
-  return hide
+  return v => hide(v === undefined ? v : JSON.parse(JSON.stringify(v, bytes))) // as it will be written: a date is a text
 }
+// bytes as text, so that a secret in them is seen
+const bytes = (k, v) => v?.type === 'Buffer' && Array.isArray(v.data) ? Buffer.from(v.data).toString('utf8')
+  : ArrayBuffer.isView(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('utf8') : v

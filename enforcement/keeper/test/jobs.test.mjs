@@ -13,7 +13,7 @@ describe('SQL jobs', { skip: !admin && 'KEEPER_TEST_PG is not set', timeout: 400
   const as = (user, password = 'made-up') => Object.assign(new URL(admin), { username: user, password }).href
   const q = text => sql.unsafe(text).simple()
   const read = (login, def = {}, args = {}) => types['sql-read'].run({ def: { query: 'select id, name from shop order by id', rows: 2, ...def }, args, key: as(login) })
-  const write = text => types['sql-write'].run({ files: { 'db/a.sql': text }, key: admin })
+  const write = (text, def = {}) => types['sql-write'].run({ def, files: { 'db/a.sql': text }, key: admin })
   const code = (code, more = {}) => e => { assert.equal(e.code, code); for (const [k, v] of Object.entries(more)) assert.equal(e.detail[k] ?? e[k], v, k); return true }
   before(async () => {
     const { default: postgres } = await import('../app/postgres/src/index.js')
@@ -22,10 +22,11 @@ describe('SQL jobs', { skip: !admin && 'KEEPER_TEST_PG is not set', timeout: 400
       create table secret (key text); insert into secret values ('x');
       create role reader login password 'made-up'; grant select on shop to reader;
       create role nosy login password 'made-up'; grant select on shop, secret to nosy;
-      create role writer login password 'made-up'; grant select, insert on shop to writer;`)
+      create role writer login password 'made-up'; grant select, insert on shop to writer;
+      create role cloaked noinherit login password 'made-up'; grant select on shop to cloaked; grant writer to cloaked;`)
   })
   after(async () => {
-    await q('drop table if exists shop, secret, made; drop role reader; drop role nosy; drop role writer')
+    await q('drop table if exists shop, secret, made; drop role reader; drop role nosy; drop role cloaked; drop role writer')
     await sql.end()
   })
 
@@ -38,7 +39,9 @@ describe('SQL jobs', { skip: !admin && 'KEEPER_TEST_PG is not set', timeout: 400
     await assert.rejects(read('writer'), code('login-can-write'))
     await assert.rejects(types['sql-read'].run({ def: { query: 'select 1' }, args: {}, key: admin }), code('login-can-write'))
     await assert.rejects(read('nosy', { secretTables: ['public.secret'] }), code('login-reads-secrets'))
-    await read('reader', { secretTables: ['public.secret', 'no.such'] })
+    await read('reader', { secretTables: ['public.secret'] })
+    await assert.rejects(read('reader', { secretTables: ['public.secret', 'no.such'] }), code('no-secret-table'))
+    await assert.rejects(read('cloaked'), code('login-can-write'))
   })
   it('a query that writes fails, an error is a state only', async () => {
     await assert.rejects(read('reader', { query: 'create temp table x (a int)' }), code('sql-error', { sqlstate: '25006' }))
@@ -49,9 +52,13 @@ describe('SQL jobs', { skip: !admin && 'KEEPER_TEST_PG is not set', timeout: 400
     await assert.rejects(write('insert into made values (3); insert into nowhere values (1)'), code('sql-error', { sqlstate: '42P01', unsure: false }))
     assert.equal((await sql`select count(*)::int as n from made`)[0].n, 2)
   })
+  it('the place of an error is the place in the file; the server stops a write before the job ends', async () => {
+    await assert.rejects(write('select 1; select nothing'), code('sql-error', { position: 18, unsure: false }))
+    await assert.rejects(write('select pg_sleep(30)', { limit: 1 }), code('sql-error', { sqlstate: '57014', unsure: false }))
+  })
   it('a file with its own transaction is unsure after an error; no connection is not', async () => {
     await assert.rejects(write('begin; insert into made values (3); commit; select 1/0'), code('sql-error', { unsure: true }))
-    await assert.rejects(types['sql-write'].run({ files: { a: 'select 1' }, key: 'postgres://u:p@127.0.0.1:1/x' }), code('no-connection', { unsure: false }))
+    await assert.rejects(types['sql-write'].run({ def: {}, files: { a: 'select 1' }, key: 'postgres://u:p@127.0.0.1:1/x' }), code('no-connection', { unsure: false }))
   })
 })
 

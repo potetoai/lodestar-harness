@@ -57,7 +57,7 @@ const kinds = text => readSql(text).map(s => `${s.kind}${s.table ? ` ${s.table}`
 
 test('KK9 SQL: kinds, tables, marks', () => {
   assert.deepEqual(kinds('create table a.b (id int); insert into "Or;ders" values (1);'), ['CREATE TABLE a.b', 'INSERT "Or;ders"'])
-  assert.deepEqual(kinds('drop table if exists x cascade'), ['DROP TABLE x !'])
+  assert.deepEqual(kinds('drop table if exists x cascade'), ['DROP TABLE x CASCADE !'])
   assert.deepEqual(kinds('delete from only t where a = $1'), ['DELETE t !'])
   assert.deepEqual(kinds('truncate table t; grant all on table t to anon; revoke select on t from x'), ['TRUNCATE t !', 'GRANT t !', 'REVOKE t !'])
   assert.deepEqual(kinds('alter table t drop column c; alter table t add column drop_it int'), ['ALTER TABLE t !', 'ALTER TABLE t'])
@@ -70,16 +70,56 @@ test('KK9 SQL: nothing hides behind quotes and comments', () => {
   assert.deepEqual(kinds("select E'\\'; drop table a; --'; drop table b"), ['SELECT', 'DROP TABLE b !'])
   assert.deepEqual(kinds("select '\\'; drop table a; --'"), ['SELECT', 'DROP TABLE a !'])
   assert.deepEqual(kinds('do $x$ begin drop table a; end $x$; select $$;$$'), ['DO !', 'SELECT'])
-  assert.deepEqual(kinds('with d as (delete from t returning *) select * from d'), ['WITH !'])
-  assert.deepEqual(kinds('explain analyze delete from t'), ['EXPLAIN !'])
+  assert.deepEqual(kinds('with d as (delete from t returning *) select * from d'), ['WITH t !'])
+  assert.deepEqual(kinds('explain analyze delete from t'), ['EXPLAIN t !'])
   assert.deepEqual(kinds('create function f() returns void language sql as $$ delete from t $$'), ['CREATE FUNCTION f !'])
-  assert.deepEqual(kinds('select drop_all()'), ['SELECT'])
-  assert.deepEqual(kinds('frobnicate t'), ['FROBNICATE !'])
+  assert.deepEqual(kinds('frobnicate t'), ['FROBNICATE t !'])
+})
+
+test('KK9 SQL: white space and capitals are those of PostgreSQL', () => {
+  for (const c of ['\u00a0', '\ufeff', '\u2028', '\u3000']) {
+    assert.deepEqual(kinds(`select 1 as ${c}$$; drop table customers; select 1 as ${c}$$;`), ['SELECT', 'DROP TABLE customers !', 'SELECT'], c.charCodeAt(0).toString(16))
+  }
+  assert.deepEqual(kinds('select chec\u212a(1)'), ['SELECT chec\u212a() !'])
+  assert.deepEqual(kinds('select\t1\r\n;\fselect\v2'), ['SELECT', 'SELECT'])
+})
+
+test('KK9 SQL: a call of an unknown function is marked and named', () => {
+  assert.deepEqual(kinds("select cron.schedule('x', '* * * * *', 'delete from t')"), ['SELECT cron.schedule() !'])
+  assert.deepEqual(kinds('select delete_all()'), ['SELECT delete_all() !'])
+  assert.deepEqual(kinds('select "count"(1), public.now(), pg_catalog.now(), key()'), ['SELECT "count"(), public.now(), key() !'])
+  assert.deepEqual(kinds('select * from a join b on wipe(1)'), ['SELECT wipe() !'])
+  assert.deepEqual(kinds('insert into t (a, b) values (now(), wipe())'), ['INSERT t wipe() !'])
+  assert.deepEqual(kinds('create table t (a int default wipe())'), ['CREATE TABLE t wipe() !'])
+  assert.deepEqual(kinds('create index i on t (wipe(a))'), ['CREATE INDEX t wipe() !'])
+  for (const text of ['insert into t (a, b) select count(*), coalesce(max(b), 0) from x where a in (1, 2) group by (c)',
+    'create table if not exists a.t (id uuid primary key default gen_random_uuid(), n numeric(10, 2) not null check (n > 0), at timestamptz default now(), o int references b (id) on delete cascade, unique (n), foreign key (o) references c.b (id))',
+    'create unique index concurrently if not exists i on only a.t using btree (lower(n)) where (n > 1)', "create type e as enum ('a')", 'create table p (a int) partition by range (a)',
+    'select row_number() over (partition by a), sum(a) filter (where a > 1) from t', 'set local lock_timeout = 5']) {
+    assert.ok(readSql(text).every(s => !s.danger), `${text}: ${kinds(text)}`)
+  }
+})
+
+test('KK9 SQL: every table is named, CASCADE is shown', () => {
+  assert.deepEqual(kinds('drop table a, b.c, "d" cascade'), ['DROP TABLE a, b.c, "d" CASCADE !'])
+  assert.deepEqual(kinds('drop function f(int, text), g()'), ['DROP FUNCTION f, g !'])
+  assert.deepEqual(kinds('truncate a, only b, c'), ['TRUNCATE a, b, c !'])
+  assert.deepEqual(kinds('grant select on a, b.c to anon; grant all on all tables in schema public to anon; grant admin, boss to x'),
+    ['GRANT a, b.c !', 'GRANT all tables in schema public !', 'GRANT admin, boss !'])
+  assert.deepEqual(kinds('with a as (delete from x), b as (update y set z = 1), c as (insert into w values (1)) select 1'), ['WITH x, y, w !'])
+  assert.deepEqual(kinds('merge into t using s on t.a = s.a when matched then delete'), ['MERGE t !'])
+})
+
+test('KK9 SQL: a changed column type and settings are marked', () => {
+  assert.deepEqual(kinds('alter table t alter column c type int using 0'), ['ALTER TABLE t !'])
+  assert.deepEqual(kinds('alter table t alter c set data type int'), ['ALTER TABLE t !'])
+  assert.deepEqual(kinds("alter type e add value 'x'; alter table t add column type text"), ['ALTER TYPE e', 'ALTER TABLE t'])
+  assert.ok(readSql('set search_path = x; set "search_path" = x; set session_replication_role = replica').every(s => s.danger))
 })
 
 test('KK6 SQL: client commands and unclosed text are refused', () => {
   for (const bad of ['\\! calc', 'select 1;\n\\copy t to x', 'select 1 \\gexec', '\\getenv a B', "select 'x", 'select $$x', 'select "x', 'select /* x',
-    'copy t from stdin', "copy t to program 'x'", "copy t from '/etc/x'", 'select 1\0', '', ' -- nothing']) {
+    'set "standard_conforming_strings" = off', 'copy t from stdin', "copy t to program 'x'", "copy t from '/etc/x'", 'select 1\0', '', ' -- nothing']) {
     assert.throws(() => readSql(bad), e => e.code === 'bad-sql', JSON.stringify(bad))
   }
 })
@@ -105,6 +145,12 @@ test('KK6 imports: pinned or in the bundle', () => {
   no('const x = await import(/* a */ `npm:${n}`)')
   no('import x from "zod"')
   no('import x from "\\u006epm:zod"')
+  no('import x from "npm:\\\nzod"')
+  no('import x from "https://evil.example\\\n/a.ts"')
+  no('/** @jsxImportSource npm:preact */')
+  no('// @deno-types="npm:@types/x"\nimport x from "npm:x@1.0.0"')
+  no('/// <reference types="https://evil.example/a.d.ts" />')
+  no('', { 'fn/a/deno.json': '{"compilerOptions":{"jsxImportSource":"npm:preact"}}' })
   ok('import x from "zod"', { 'fn/a/deno.json': '{"imports":{"zod":"npm:zod@3.22.4"}}' })
   no('import x from "zod"', { 'fn/a/deno.json': '{"imports":{"zod":"npm:zod@latest"}}' })
   no('import "./b.ts"', { 'fn/a/b.ts': 'import "npm:zod"' })
@@ -123,6 +169,8 @@ test('KK12 a secret is hidden in each form', () => {
     assert.ok(!s.includes(text) && !s.includes(JSON.stringify(text).slice(1, -1)), text)
   }
   assert.deepEqual(hide({ a: 'fine', n: 5, x: null, t: true }), { a: 'fine', n: 5, x: null, t: true })
+  assert.deepEqual(hide({ at: new Date(0) }), { at: '1970-01-01T00:00:00.000Z' })
+  for (const bytes of [Buffer.from(`x ${url}`), new Uint8Array(Buffer.from(`x ${url}`))]) assert.deepEqual(hide([bytes]), ['x [hidden]'])
 })
 
 test('KK9 names from the agent are cleaned and shortened', () => {
