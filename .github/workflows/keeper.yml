@@ -2,7 +2,7 @@ name: Key keeper
 
 on:
   push:
-    branches: [main, 'try/keeper']
+    branches: [main]
     paths: ['enforcement/keeper/**', '.github/workflows/keeper.yml']
   pull_request:
     paths: ['enforcement/keeper/**', '.github/workflows/keeper.yml']
