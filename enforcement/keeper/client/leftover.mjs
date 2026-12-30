@@ -28,9 +28,10 @@ const kinds = [
   { name: 'Supabase secret key', find: /\bsb_secret_[\w-]{16,}/g, works: k => first(refs, r => rest(r, k)) },
   { name: 'Supabase service key', find: /\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/g, counts: k => { const p = payload(k); return p.role === 'service_role' && (!refs.length || !p.ref || refs.includes(p.ref)) },
     works: k => { const { ref } = payload(k); return /^[a-z0-9]{20}$/.test(ref ?? '') ? rest(ref, k) : null } },
-  { name: 'database address with a password', find: /\bpostgres(?:ql)?(?:\+\w+)?:\/\/[^\s:@/"'`]+:[^\s"'`]+@[^\s"'`]+/g,
+  { name: 'database address with a password', find: /\bpostgres(?:ql)?(?:\+\w+)?:\/\/[^\s:@/"'`]+:(?:(?!postgres(?:ql)?(?:\+\w+)?:\/\/)[^\s"'`])+@(?:(?!postgres(?:ql)?(?:\+\w+)?:\/\/)[^\s"'`])+/g,
     counts: (k, where) => {
-      const host = /^(?:\[[^\]]*\]|[^:/?])*/.exec(k.slice(k.lastIndexOf('@') + 1))[0]
+      const parts = k.split('@') // more than two: which one stands before the server cannot be told
+      const host = parts.length === 2 ? /^(?:\[[^\]]*\]|[^:/?])*/.exec(parts[1])[0] : 'not clear'
       // this machine, and the usual names inside Docker
       if (/^(localhost|127(\.\d+){3}|\[::1\]|0\.0\.0\.0|host\.docker\.internal|db|postgres)$/i.test(host) && !/[?&]host/i.test(k)) return false
       if (!refs.length || refs.some(r => k.includes(r))) return true

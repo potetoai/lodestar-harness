@@ -125,11 +125,18 @@ test('KK9 SQL: what is read is named, a copy of it is marked', () => {
   assert.deepEqual(kinds('select * into pub from vault.secrets'), ['SELECT pub reads vault.secrets !'])
   assert.deepEqual(kinds('create schema s create view v as select * from vault.secrets'), ['CREATE SCHEMA s reads vault.secrets !'])
   assert.deepEqual(kinds('create schema s create table t (a int)'), ['CREATE SCHEMA s !'])
-  assert.deepEqual(kinds('select * from a x, only (b), lateral (select 1 from c) y, (d cross join "E") join f using (id), g where h in (1, 2)'), ['SELECT reads a, b, d, g, c, "E", f'])
+  assert.deepEqual(kinds('select * from a x, only (b), lateral (select 1 from c) y, (d cross join "E") join f using (id), g where h in (1, 2)'), ['SELECT reads a, b, c, d, "E", f, g'])
   assert.deepEqual(kinds('select extract(day from at), substring(n from 2), a is not distinct from b from t'), ['SELECT reads t'])
   assert.deepEqual(kinds('select extract(day from (select at from vault.secrets))'), ['SELECT reads vault.secrets'])
   assert.deepEqual(kinds('select 1 as values from vault.secrets'), ['SELECT reads vault.secrets'])
-  assert.deepEqual(kinds('delete from t using a, b where t.x = a.x'), ['DELETE t reads b, a !'])
+  assert.deepEqual(kinds('alter table pub attach partition vault.secrets default'), ['ALTER TABLE pub reads vault.secrets !'])
+  assert.deepEqual(kinds('create table pub as select c.s from o a join lateral (select 1) v on case when true then true end, vault.secrets c'), ['CREATE TABLE pub reads o, vault.secrets !'])
+  assert.deepEqual(kinds('insert into notes select c.s from o a join p b on a.order = b.order, vault.secrets c'), ['INSERT notes reads o, p, vault.secrets !'])
+  assert.deepEqual(kinds('create table pub as select 1; insert into t select 1'), ['CREATE TABLE pub !', 'INSERT t !'])
+  assert.deepEqual(kinds('explain analyze create table pub as select s from vault.secrets'), ['EXPLAIN reads pub, vault.secrets !'])
+  assert.deepEqual(kinds('explain table vault.secrets'), ['EXPLAIN reads vault.secrets'])
+  assert.deepEqual(kinds('select a, b from x where c = 1 order by d, e union select f, g from y group by h, i'), ['SELECT reads x, y'])
+  assert.deepEqual(kinds('delete from t using a, b where t.x = a.x'), ['DELETE t reads a, b !'])
   assert.deepEqual(kinds('update t set a = s.a from vault.secrets s'), ['UPDATE t reads vault.secrets !'])
 })
 
@@ -138,6 +145,18 @@ test('KK9 SQL: a changed column type and settings are marked', () => {
   assert.deepEqual(kinds('alter table t alter c set data type int'), ['ALTER TABLE t !'])
   assert.deepEqual(kinds("alter type e add value 'x'; alter table t add column type text"), ['ALTER TYPE e', 'ALTER TABLE t'])
   assert.ok(readSql('set search_path = x; set "search_path" = x; set session_replication_role = replica').every(s => s.danger))
+})
+
+test('KK11 a long text does not hold up the keeper', () => {
+  const quick = (name, f) => { const start = Date.now(); try { f() } catch (e) { if (!e.code) throw e } assert.ok(Date.now() - start < 3000, `${name}: ${Date.now() - start} ms`) }
+  quick('from', () => readSql(`select 1 from ${'a, '.repeat(200000)} b`))
+  quick('from from', () => readSql('select 1 ' + 'from a, '.repeat(100000)))
+  quick('names', () => readSql('select 1 from ' + Array.from({ length: 100000 }, (_, i) => `a${i}`).join(', ')))
+  quick('union', () => readSql('insert into t ' + 'select a from b union all '.repeat(60000) + 'select 1'))
+  quick('brackets', () => readSql('select 1 from ' + '('.repeat(500000)))
+  for (const part of ['import//', 'import/*', 'import/**/', 'import//\n', 'from ', 'import"', "import('", 'import.', '/**/', '///  ']) {
+    quick(part, () => checkImports({ 'a.ts': part.repeat(200000) }, 'a.ts'))
+  }
 })
 
 test('KK6 SQL: client commands and unclosed text are refused', () => {
@@ -169,6 +188,7 @@ test('KK6 imports: pinned or in the bundle', () => {
   for (const end of ['\r', '\u2028', '\u2029']) {
     no(`import x from//c${end}"https://evil.example/a.ts"`); no(`import//c${end}"npm:zod"`); no(`import//c${end}("npm:zod")`)
   }
+  no('/*from"*/import"https://evil.example/a.ts"', { 'fn/a/deno.json': '{"imports":{"*/import":"./index.ts"}}' })
   no('import.defer("https://evil.example/a.ts")'); no('import /* a */ . source("https://evil.example/a.ts")')
   ok('const u = import.meta.url, v = import. /**/ meta')
   const start = Date.now()

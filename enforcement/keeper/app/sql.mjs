@@ -61,7 +61,7 @@ const set = text => new Set(text.split(/\s+/))
 const quiet = set('select insert create alter comment begin commit start end set reset show values analyze explain with table')
 const loud = set('drop delete truncate grant revoke update disable force owner rename role authorization execute call merge')
 const plain = { create: set('table index type schema sequence domain'), alter: set('table index sequence type') }
-const loudAlter = set('type using trigger rule inherit detach replica schema tablespace logged unlogged')
+const loudAlter = set('type using attach trigger rule inherit detach replica schema tablespace logged unlogged')
 const plainSettings = set('lock_timeout statement_timeout idle_in_transaction_session_timeout client_min_messages')
 const filler = set('or replace temp temporary unique unlogged global local materialized recursive constraint default')
 const small = set('if not exists only concurrently into from table')
@@ -103,40 +103,37 @@ const namesFrom = (s, i) => { // a, b(int, text), c
 // The tables a statement reads. Too many names are harmless here (a WITH part is named too), a missing one is not.
 const special = set('extract substring trim overlay') // extract(day from x) reads no table
 const query = set('select with table values (')
-const listEnd = set('where group having window order limit offset fetch for union intersect except returning when do')
+// Reserved words, so behind a "." alone they can be a name. None of them can stand in a join condition.
+const listEnd = set('where group having window order limit offset fetch for union intersect except returning do')
 const readsOf = (s, words, from) => {
-  const names = [], open = []
+  const names = new Set()
   const add = i => {
     while (words[i] === '(' || words[i] === 'only' || words[i] === 'lateral') i++
     if (!isName(s[i]) || (!s[i].quoted && /^(\d|select$|with$|values$)/.test(words[i]))) return
     const [name, next] = nameFrom(s, i)
-    if (name && words[next] !== '(') names.push(name)
+    if (name && words[next] !== '(') names.add(name)
   }
-  const list = i => {
-    add(i)
-    for (let depth = 0, ended = false; i < s.length && depth >= 0; i++) {
-      if (words[i] === '(') depth++
-      else if (words[i] === ')') depth--
-      else if (depth) continue
-      else if (listEnd.has(words[i])) ended = true
-      else if (words[i] === ',' && !ended) add(i + 1)
-    }
-  }
+  const deletes = words.includes('delete') || words.includes('merge')
+  const open = [] // the brackets around this place
+  let list = false // between "from" and its end: each comma has a table behind it
   for (let i = 1; i < s.length; i++) {
     const w = words[i], before = words[i - 1]
-    if (w === '(') open.push(i)
-    else if (w === ')') open.pop()
-    else if (w === 'join' || (w === 'table' && i > from)) add(i + 1)
-    else if (w === 'using' && (words.includes('delete') || words.includes('merge'))) list(i + 1)
+    if (w === '(') { open.push({ at: i, list }); list = false }
+    else if (w === ')') list = open.pop()?.list ?? false
+    else if (w === ',') { if (list) add(i + 1) }
+    else if (before === '.') continue
+    else if (listEnd.has(w)) list = false
+    else if (w === 'join' || (w === 'table' && i > from) || (w === 'partition' && words[0] === 'alter')) add(i + 1)
+    else if (w === 'using' && deletes) { list = true; add(i + 1) }
     else if (w === 'from') {
-      const at = open.at(-1)
+      const at = open.at(-1)?.at
       if (at && special.has(words[at - 1]) && words[at - 2] !== 'into' && !query.has(words[at + 1])) continue
       if (before === 'distinct' && (words[i - 2] === 'is' || (words[i - 2] === 'not' && words[i - 3] === 'is'))) continue
       if (before === 'values' && words[i - 2] === 'for') continue // the bounds of a partition
-      list(i + 1)
+      list = true; add(i + 1)
     }
   }
-  return names
+  return [...names]
 }
 // The functions a statement calls, but the harmless ones.
 const callsOf = (s, index) => {
@@ -195,9 +192,11 @@ const describe = s => {
       tables.push(nameAt(s, at))
     }
   }
-  const reads = ['grant', 'revoke', 'comment'].includes(first) ? [] : readsOf(s, words, from).filter(n => !tables.includes(n))
+  const known = new Set(tables)
+  const reads = ['grant', 'revoke', 'comment'].includes(first) ? [] : readsOf(s, words, isObject ? from : 0).filter(n => !known.has(n))
   // a copy of a table can open to many what only few may read
-  if (reads.length && (first === 'create' || words.includes('insert'))) danger = true
+  if ((reads.length || words.includes('select')) && (first === 'create' || words.includes('insert'))) danger = true
+  if (first === 'explain' && (words.includes('create') || words.includes('refresh'))) danger = true // with ANALYZE it runs
   if (first === 'create' && object === 'schema' && words.indexOf('create', from) > 0) danger = true
   if (first === 'alter' && words.some((w, i) => i > from && loudAlter.has(w) && words[i - 1] !== 'column')) danger = true
   if (['set', 'reset'].includes(first) && !plainSettings.has(words[['local', 'session'].includes(words[1]) ? 2 : 1])) danger = true
@@ -206,7 +205,7 @@ const describe = s => {
   const cascade = words.some((w, i) => w === 'cascade' && !(['delete', 'update'].includes(words[i - 1]) && words[i - 2] === 'on'))
   const showCalls = nested || plain[first]?.has(object)
   const table = [[...new Set(tables.filter(Boolean))].join(', '), cascade ? 'CASCADE' : '', showCalls ? calls.map(c => `${c}()`).join(', ') : '',
-    reads.length ? `reads ${[...new Set(reads)].join(', ')}` : ''].filter(Boolean).join(' ')
+    reads.length ? `reads ${reads.join(', ')}` : ''].filter(Boolean).join(' ')
   return { kind: (kind || '?').toUpperCase(), table, danger }
 }
 
