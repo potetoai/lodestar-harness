@@ -2113,10 +2113,10 @@ echo MINGW64_NT-10.0
 out=$(env -u LODESTAR_LOCAL_TEST PATH="$tmp/fakeuname:$PATH" bash "$here/test.sh" 2>&1); rc=$?
 t "test.sh refuses Windows Git Bash and says to push for CI" bash -c '[ "$1" = 2 ] && grep -q "let CI run it" <<<"$2"' _ "$rc" "$out"
 
-out=$(LODESTAR_LOCAL_TEST=1 bash "$here/test.sh" suite 2>&1); rc=$?
+out=$(LODESTAR_LOCAL_TEST=1 timeout 60 bash "$here/test.sh" suite 2>&1); rc=$?
 t "test.sh: an unknown part is an error, not an empty run" bash -c '[ "$1" = 2 ] && grep -q "unknown part: suite" <<<"$2"' _ "$rc" "$out"
 t "test.sh: CI runs both parts" bash -c 'grep -qF "part: [main, suites]" "$1" && grep -qF "enforcement/test.sh \${{ matrix.part }}" "$1"' _ "$here/../.github/workflows/test.yml"
-t "test.sh: every suite file is in the suites part" bash -c 'for f in "$1"/test-*.sh; do n=${f##*/}; case "$n" in test-delete-guard-[23].sh|test-env-guard-2.sh) continue ;; esac; grep -qF "bash \"\$here/$n\" || failed=1" "$1/test.sh" || exit 1; done' _ "$here"
+t "test.sh: every suite file is in the suites part" bash -c 'for f in "$1"/test-*.sh; do n=${f##*/}; case "$n" in test-delete-guard-[23].sh|test-env-guard-2.sh) continue ;; esac; grep -qxF "bash \"\$here/$n\" || failed=1" "$1/test.sh" || exit 1; done' _ "$here"
 
 # 21c. merge-pr.sh: the one way to merge. Fake gh: $FAKE_GH is "<n> <branch>
 # <head> <fork> <base branch> <base commit> [state]", then the PR's files,
