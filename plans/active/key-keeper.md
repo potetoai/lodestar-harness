@@ -225,6 +225,27 @@ Code in `enforcement/keeper/` (a safety path: every change needs the owner's mer
 - Tests: `test/*.test.mjs` run the real worker with a fake Telegram server and made-up job types, on
   Linux and Windows; `test/windows/` holds the probe, crash, install and update steps for KK17.
 
+Added by the build and the first security review (2026-12-30):
+
+- The install: `app/setup.ps1` (check, install, update, uninstall), downloaded from main by the owner's
+  elevated window. Only a commit that is the merge of a pull request into main counts; its number and
+  title are shown before the yes.
+- `machine.json` holds what the install saw: commit, accounts, administrators, services. The check at
+  each start compares with it. `about.json`, in the keeper's root and readable by the agent, names the
+  commit and the accounts the session check looks for.
+- The session check (KK2 (c)) is `client/ask.mjs`, called by a hook at the session start and by itself before each request.
+- The install makes the project `test` with a made-up key and two jobs that touch nothing, `test-read`
+  and `test-write`: the probe and a first real press work before a real key is in.
+- Every install and update ends with a run of the keeper that also checks the services.
+- `client/leftover.mjs` searches for production keys that are left (KK15). It ends with 1 when it
+  found something or has something it cannot judge.
+- The machine check accepts one key that Windows itself leaves open: users may add keys below
+  `embeddedmode\Parameters`; the program of that service is a value and stays closed.
+
+Measured on the CI runner (2026-12-30): read jobs 0.3 to 0.5 s; the message of a write 0.3 s after the
+request; a killed write reported 2 s after the kill; first read after a boot, with the check of the
+services, 2 s. Probe (KK17 (a)): 52 attempts, 0 wrong.
+
 ## Criteria review
 
 - Run 1 (full, 2026-12-28, as KS8 to KS14 of the common draft): not read: consuming projects, the machine's accounts, provider docs; Windows and Telegram behaviour from knowledge, to confirm in the spike.
@@ -285,6 +306,7 @@ Code in `enforcement/keeper/` (a safety path: every change needs the owner's mer
 | 2026-12-28 | Spike before the final criteria: the critic showed that several depend on how Windows behaves. |
 | 2026-12-29 | Build: function deploys call the provider's API directly instead of its CLI; requests carry the file text, so the keeper opens no path of the agent. |
 | 2026-12-29 | Owner typed "duyệt key-keeper": all 8 fixes of critic run 4, then tests and build without another critic run. So these last fixes have no critic run; the security review of the code covers them. |
+| 2026-12-30 | From the security review: one write at a time over all projects (stricter than KK11: ending a write ends every process of the keeper); a question that does not fit into one message is refused; `sql-read` must name its secret tables as schema.table; only the merge of a pull request can be installed. |
 
 ## Progress log
 
@@ -297,3 +319,4 @@ Code in `enforcement/keeper/` (a safety path: every change needs the owner's mer
 | 2026-12-29 | Criteria approved; crash experiment done (section 5): event trigger chosen, one open point for KK17 (e). |
 | 2026-12-29 | Design of the build written (section 6). |
 | 2026-12-29 | Step 3, part 1: worker, job types and tests green on Linux and Windows (PR #296, draft). Next: the Windows part. |
+| 2026-12-30 | Step 3, part 2: Windows part, client, first security review (15 findings) fixed; CI green on Linux and Windows (PR #296). |
