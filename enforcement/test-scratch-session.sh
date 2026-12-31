@@ -353,9 +353,11 @@ part_ledger() {
   before=$(basename "$(CLAUDE_CODE_SESSION_ID=x sc new before)")
   t 'ST9 a record of new has no auto' has "$before" '.auto != true'
   jq -nc --arg p "$P" 'range(1500) | {id: "gone-\(.)", project: $p, session: "s", created: 1700000000, trashed: null, state: "active"}' | tr -d '\r' >> "$R/ledger.jsonl"
-  # The time of the check with 1,500 records, less the time with none.
+  # The time of the check with 1,500 records, less the time with none. A busy
+  # runner only adds time, so the best of three counts; slow code is slow in all.
   took() { local a; a=$(perl -MTime::HiRes=time -e 'print time'); sc check one "f:$R/active/$one/f" >/dev/null; perl -MTime::HiRes=time -e 'printf "%d", (time - $ARGV[0]) * 1000' "$a"; }
-  big=$(took); cp "$R/ledger.jsonl" "$H/big"; head -n 2 "$H/big" > "$R/ledger.jsonl"; small=$(took); cat "$H/big" > "$R/ledger.jsonl"
+  best() { for _ in 1 2 3; do took; echo; done | sort -n | head -n 1; }
+  big=$(best); cp "$R/ledger.jsonl" "$H/big"; head -n 2 "$H/big" > "$R/ledger.jsonl"; small=$(best); cat "$H/big" > "$R/ledger.jsonl"
   t "ST9 1,500 records cost at most 2 seconds ($((big - small)) ms)" test $((big - small)) -le 2000
   ledger | head -n 1 >> "$R/ledger.jsonl"; echo "{\"id\":\"$before\"" >> "$R/ledger.jsonl"
   run sc restore "$one"; t 'ST9 a duplicate record is found' eval '[ "$rc" != 0 ] && grep -q "duplicate" <<<"$err"'

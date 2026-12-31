@@ -220,12 +220,14 @@ them from typed text); `off` turns the suggestions back on.
 
 ## Optional: compact long sessions earlier
 
-Claude Code compacts a session on its own only near its 1M-token window. The
-environment variables `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and
-`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` exist in Claude Code (found in the program,
-not documented here). Not set by default: the context nudge already asks for a
-handoff and `/clear`, which keeps more than a compaction summary. If you try
-one, check the "Auto-compact window" line of `/context` in a new session.
+On a model with a 1M-token window Claude Code compacts a session on its own
+near 400k tokens (its documentation, 2026-12-31). The context nudge asks for a
+handoff and `/clear` at 200k already, which keeps more than a compaction
+summary, so nothing needs to be set. To compact at another size, type
+`/autocompact <size>` (100k or more; `/autocompact auto` goes back), or set
+`autoCompactWindow` in the settings; the environment variable
+`CLAUDE_CODE_AUTO_COMPACT_WINDOW` wins over both. Check the result with
+`/context`. More: https://code.claude.com/docs/en/model-config.md
 
 ## Optional: trim the base context
 
