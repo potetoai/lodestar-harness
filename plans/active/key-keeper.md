@@ -320,6 +320,42 @@ Measured on the CI runner (2026-12-30): read jobs 0.3 to 0.5 s; the message of a
 request; a killed write reported 2 s after the kill; first read after a boot, with the check of the
 services, 2 s. Probe (KK17 (a)): 52 attempts, 0 wrong.
 
+Design of the extension (2027-01-02, KK18 to KK22; not built yet):
+
+- `app/settings.mjs` (new): `checkJobs` moves out of `admin.mjs`, which runs on import, so that
+  `parts.test.mjs` can test each refusal at entry. A type with fields of its own (`type.fields`)
+  refuses `fields` in the settings, and `runner.mjs` takes `type.fields` before `def.fields`.
+- function-deploy: `files.more` is a list of folders. Below the functions folder one may be named only when its
+  first part begins with `_` (a function's name never does); none may equal or contain the functions
+  folder. `args.name` must be a list of values. `request.mjs` accepts the folder and `more`; `check` of the type
+  narrows it to `<folder>/<name>/` and `more`.
+- `bundle.mjs`: one map file directly beside the entry, none elsewhere, never both kinds; map keys that begin with `.` or `/`
+  or hold `:` are refused; a prefix key is resolved and its target checked like any import; then
+  every other file must be reached from the entry. Try it on the real functions of the first project.
+- `describe(files, args, def)` may give lines that are always shown (not cut by the limit of 25) with words in both
+  languages: function, number of files, folders, sign-in check (marked when off); for a migration
+  both versions. File names of a deploy are no longer listed.
+- Type `migration`: argument `after` with a new format `version` (14 digits or `none`), file name
+  `<14 digits>_<name>.sql`. Refused at intake: a version not later than `after`, the transaction
+  statements (PREPARE only as PREPARE TRANSACTION), any text with `supabase_migrations`. Run: `sql.begin` of the
+  package (a broken connection cannot continue outside the transaction), read committed, time limits as in
+  `sql-write`; look for table and columns; `lock table ... in share row exclusive mode` with
+  `lock_timeout` 5 s, then back to default; compare versions; the file; the history row with
+  `pg_catalog.text[]`; commit. Unsure only when the commit was sent and no ERROR came back.
+- Type `migration-state`: `sql-read` with a fixed query: version in the history, and whether a session holds a write
+  lock on that table (`pg_locks`).
+- Type `provider-read`: argument `what` with the values functions, auth, third-party-auth, api. Functions: slug, version,
+  status, verify_jwt. Auth: site_url, uri_allow_list, the two Google client id fields, the switches of the
+  project's check, the two refresh token settings, `external_*_enabled` and `hook_*_enabled`; the Google secret as set,
+  not set or missing. Third party: id. API: max_rows, db_schema. A field that is missing or of another type
+  gives `bad-answer`. Check the field names on staging first, printing names and types only.
+- `client/ask.mjs`: `after=folder` reads the version before the file from its folder; `+<file>` sends a function's entry with
+  all files its imports lead to.
+- CI: the SQL tests run against `postgres:17` in Docker on Linux. The test table: version text primary key, statements text[],
+  name text; compare it with the definition in the provider's CLI.
+- Tests to change because of KK18: `fn/_shared` needs `more` (jobs.test.mjs), `format: 'name'` needs
+  `values` (windows.test.mjs).
+
 ## Criteria review
 
 - Run 1 (full, 2026-12-28, as KS8 to KS14 of the common draft): not read: consuming projects, the machine's accounts, provider docs; Windows and Telegram behaviour from knowledge, to confirm in the spike.
@@ -419,3 +455,4 @@ services, 2 s. Probe (KK17 (a)): 52 attempts, 0 wrong.
 | 2027-01-02 | Restart (KK17): the worker was started by its boot trigger 8 s after boot, ended with code 0 after 45 s; then the session check passed, a read job took 1.6 s, a made-up write ran after a press. Step 4 done but for the real keys. |
 | 2027-01-02 | The first project's jobs compared with the job types: three gaps, KK18 to KK22 drafted. |
 | 2027-01-02 | Critic run 5, its 14 fixes in the criteria (owner); trial on staging passed (section 5). |
+| 2027-01-02 | Critic run 6: 3 MINOR. Owner typed "duyệt key-keeper": KK18 to KK22 approved. Design of the extension written (section 6); next: tests first. |
