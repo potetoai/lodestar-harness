@@ -158,7 +158,8 @@ test('KK2 (c) the check in the session', async () => {
   assert.equal(fs.readdirSync(at('outbox')).length, before, 'no request was sent')
   await asAgent('cmdkey.exe /delete:made-up-server')
   const elevated = spawnSync('C:\\agent\\node.exe', ['C:\\agent\\ask.mjs', 'check'], { encoding: 'utf8' })
-  assert.notEqual(elevated.status, 0, 'an elevated session')
+  assert.equal(elevated.status, 2, 'an elevated session')
+  assert.match(elevated.stderr, /administrator rights/)
 })
 
 test('KK17 (e) killed before, during and after a write', async t => {

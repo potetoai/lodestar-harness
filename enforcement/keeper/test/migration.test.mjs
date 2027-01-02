@@ -1,9 +1,12 @@
 // KK19, KK22: migrations against a real PostgreSQL (KEEPER_TEST_PG, a superuser URL of a throwaway server; CI sets it).
+import fs from 'node:fs'
 import { describe, it, before, beforeEach, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { types } from '../app/jobs.mjs'
+import { keeper } from './harness.mjs'
 
 const admin = process.env.KEEPER_TEST_PG
+if (process.env.CI && process.platform === 'linux' && !admin) throw new Error('KEEPER_TEST_PG is not set: these tests must run here')
 describe('migrations', { skip: !admin && 'KEEPER_TEST_PG is not set', timeout: 60000 }, () => {
   let sql, url
   const q = text => sql.unsafe(text).simple()
@@ -95,6 +98,28 @@ describe('migrations', { skip: !admin && 'KEEPER_TEST_PG is not set', timeout: 6
     await assert.rejects(run(1, 'none', 'select 1', 'postgres://u:p@127.0.0.1:1/x'), code('no-connection'))
     await assert.rejects(run(1, 'none', 'create table mig1 (a int); select pg_terminate_backend(pg_backend_pid())'), e => e.unsure === false)
     assert.deepEqual([await tables(), await history()], [[], []])
+  })
+  it('cut during the commit: unsure, never a sure failure', async () => {
+    await assert.rejects(run(1, 'none', `create table mig1 (a int); create function public.cut() returns trigger language plpgsql as $$ begin perform pg_terminate_backend(pg_backend_pid()); return null; end $$;
+      create constraint trigger cut after insert on mig1 deferrable initially deferred for each row execute function public.cut(); insert into mig1 values (1)`), e => e.unsure !== false)
+  })
+  it('through the keeper: question, press, run, answer', async t => {
+    const k = await keeper(t, { shop: { schema: { type: 'migration', key: 'main', target: 'production', limit: 20, files: { folder: 'db/migrations', ext: ['.sql'] } } } })
+    fs.writeFileSync(k.at('keys', 'shop.json'), JSON.stringify({ main: url }))
+    const id = k.ask('schema', { after: 'none' }, { files: { [`db/migrations/${V(1)}_step_1.sql`]: 'create table mig1 (a int)' } })
+    k.start()
+    const m = await k.approve('schema')
+    assert.ok(m.text.includes(V(1)) && m.text.includes('CREATE TABLE mig1'), m.text)
+    assert.deepEqual((await k.reach(id, 'done', 'failed', 'unknown')).result, { version: V(1), statements: 1 })
+    assert.equal((await history())[0].name, 'step_1')
+  })
+  it('the state does not hide behind row security or an older snapshot', async () => {
+    await q(`do $$ begin create role mig_reader login password 'made-up'; exception when duplicate_object then null; end $$; grant usage on schema supabase_migrations to mig_reader;
+      grant select on supabase_migrations.schema_migrations to mig_reader; insert into supabase_migrations.schema_migrations (version) values ('${V(1)}');
+      alter role mig_reader set default_transaction_isolation = 'repeatable read'`)
+    assert.deepEqual(await state(V(1)), { applied: true, writing: false })
+    await q('alter table supabase_migrations.schema_migrations enable row level security')
+    await assert.rejects(state(V(1)), code('sql-error', { sqlstate: '42501' }))
   })
   it('the state of a version: applied, and whether a writer is there', async () => {
     await q("do $$ begin create role mig_reader login password 'made-up'; exception when duplicate_object then null; end $$; grant usage on schema supabase_migrations to mig_reader; grant select on supabase_migrations.schema_migrations to mig_reader")

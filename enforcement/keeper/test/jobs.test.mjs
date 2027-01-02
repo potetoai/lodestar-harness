@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { types } from '../app/jobs.mjs'
-import { keeper } from './harness.mjs'
+import { keeper, until } from './harness.mjs'
 
 const admin = process.env.KEEPER_TEST_PG
 describe('SQL jobs', { skip: !admin && 'KEEPER_TEST_PG is not set', timeout: 40000 }, () => {
@@ -87,7 +87,14 @@ describe('function deploy', { timeout: 40000 }, () => {
     assert.equal(seen.auth, `Bearer ${k.KEY}`)
     assert.deepEqual(seen.metadata, { name: 'hello', entrypoint_path: 'fn/hello/index.ts', verify_jwt: true })
     assert.deepEqual(seen.files.map(f => path.posix.basename(f)).sort(), ['a.ts', 'index.ts'])
-    await k.runs[0].ended // with nothing open it ends; each request starts it again
+    await k.runs[0].ended
+    const mapped = k.ask('deploy', { name: 'hello' }, { files: { 'fn/hello/index.ts': '', 'fn/hello/deno.json': '{}' } })
+    k.start()
+    await until('a second question', () => k.status(mapped).state === 'asked')
+    await k.approve('deploy')
+    await k.reach(mapped, 'done')
+    assert.equal(seen.metadata.import_map_path, 'fn/hello/deno.json')
+    await k.runs.at(-1).ended // with nothing open it ends; each request starts it again
     const bad = k.ask('deploy', { name: 'hello' }, { files: { 'fn/hello/index.ts': 'import "npm:zod"' } })
     k.start()
     assert.equal((await k.reach(bad, 'refused')).code, 'bad-import')

@@ -1,12 +1,12 @@
 // KK18, KK19, KK20: what is refused before a key is loaded, and what the question says.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkImports } from '../app/bundle.mjs'
+import { checkImports, filesOf } from '../app/bundle.mjs'
 import { types } from '../app/jobs.mjs'
 import { question } from '../app/message.mjs'
 import { readRequest } from '../app/request.mjs'
 import { checkJobs } from '../app/settings.mjs'
-import { filesOf, versionBefore } from '../client/ask.mjs'
+import { versionBefore } from '../client/ask.mjs'
 
 const deploy = (files = {}, more = {}) => ({ type: 'function-deploy', key: 'main', target: 'production', ref: 'abc', args: { name: { values: ['hello', 'other'] } },
   files: { folder: 'app/functions', ext: ['.ts', '.json'], max: 50, ...files }, ...more })
@@ -35,6 +35,13 @@ test('KK18 more folders: refused at entry when they touch the folder of a functi
 test('KK18 the names of the functions are a list', () => {
   for (const args of [undefined, {}, { name: { format: 'name' } }, { name: { values: ['_shared'] } }, { name: { values: ['a/b'] } }, { name: { values: ['hello'], optional: true } }]) refusedAtEntry(deploy({}, { args }))
   refused('bad-argument', deploy(), { name: 'third' }, { 'app/functions/third/index.ts': '' })
+})
+test('KK18 the folders of every deploy job count', () => {
+  const a = deploy({ folder: 'f/x', more: ['f/y/other'] }), b = deploy({ folder: 'f/y' }, { args: { name: { values: ['other'] } } })
+  checkJobs({ a }); assert.throws(() => checkJobs({ a, b })); assert.throws(() => checkJobs({ b, a }))
+})
+test('KK18 a job saved before this rule, with any name of a function, is refused', () => {
+  refused('bad-settings', deploy({}, { args: { name: { format: 'name' } } }), { name: 'hello' }, { 'app/functions/hello/index.ts': '' })
 })
 test('KK18 a type with its own fields takes none from the settings', () => {
   for (const def of [deploy(), migrate(), settings, state]) { accepted(def); refusedAtEntry({ ...def, fields: ['slug'] }) }
@@ -72,6 +79,14 @@ test('KK18 imports: one map beside the entry, every file is reached', () => {
   for (const key of ['./b.ts', '/b', '../x/', 'npm:zod@1.0.0', 'https://esm.sh/', '']) no({ [entry]: '', 'fn/a/b.ts': '', 'fn/a/deno.json': map({ [key]: './b.ts' }) })
   no({ [entry]: '', 'fn/a/deno.json': map({ 'lib/': './index.ts' }) })
   no({ [entry]: '', 'fn/a/deno.json': '[]' }); no({ [entry]: '', 'fn/a/deno.json': '{"imports":["./index.ts"]}' })
+})
+test('KK6 an address with dots, or an unknown white space, is refused', () => {
+  const no = (text, map) => assert.throws(() => checkImports({ 'fn/a/index.ts': text, ...(map && { 'fn/a/deno.json': JSON.stringify({ imports: map }) }) }, 'fn/a/index.ts'), e => e.code === 'bad-import', text)
+  for (const address of ['https://esm.sh/zod@4.0.0/../lodash', 'https://cdn.jsdelivr.net/npm/zod@4.0.0/../../gh/u/r/x.js', 'https://deno.land/x/a@1.0.0/../b/mod.ts', 'npm:zod@4.0.0/..', 'https://esm.sh/zod@4.0.0/./x']) {
+    no(`import "${address}"`); no('', { z: address }); no('import "z/x"', { 'z/': `${address}/` })
+  }
+  for (const c of ['\u0085', '\u180e']) { no(`import${c}"https://evil.example/a.ts"`); no(`import x from ${c} "https://evil.example/a.ts"`); no(`import${c}("npm:zod")`) }
+  checkImports({ 'fn/a/index.ts': '// dữ liệu from đây, import ở đó' }, 'fn/a/index.ts')
 })
 test('KK18 the question: function, number of files, folders, sign-in check', () => {
   const files = { 'app/functions/hello/index.ts': '', ...Object.fromEntries(Array.from({ length: 40 }, (_, n) => [`app/src/f${n}.ts`, ''])), 'packages/ai/src/x.ts': '' }
@@ -131,4 +146,6 @@ test('the client: the version before a file, the files of a function', () => {
   const files = filesOf('fn/a/index.ts', name => disk[name])
   assert.deepEqual(Object.keys(files).sort(), ['fn/a/deno.json', 'fn/a/index.ts', 'src/b.ts', 'src/c.ts', 'src/l.ts'])
   checkImports(files, 'fn/a/index.ts')
+  disk['fn/a/deno.json'] = disk['fn/a/deno.json'].replace('{"lib"', '{"spare":"../../src/unused.ts","lib"')
+  assert.throws(() => filesOf('fn/a/index.ts', name => disk[name]), /spare/) // the keeper would refuse it without a reason
 })

@@ -17,7 +17,7 @@ const sqlError = (e, unsure) => /^[0-9A-Z]{5}$/.test(e?.code) && e?.severity
 const reading = async (def, key, work) => {
   const sql = await connect(key, { connection: { default_transaction_read_only: true, statement_timeout: (def.limit ?? 30) * 1000 } })
   try {
-    return await sql.begin('read only', async tx => {
+    return await sql.begin('isolation level read committed read only', async tx => {
       // with every role that this login could take on with SET ROLE
       const [who] = await tx`select bool_or(r.rolsuper or r.rolbypassrls or r.rolcreaterole or r.rolcreatedb or r.rolreplication
           or r.rolname in ('pg_execute_server_program', 'pg_write_server_files', 'pg_write_all_data') or exists (
@@ -141,7 +141,7 @@ const migration = {
     } catch (e) {
       if (e instanceof Known) throw e
       if (e?.code === 'TRANSACTION_ROLLED_BACK') throw new Known('rolled-back')
-      const known = sqlError(e, ready && e?.severity !== 'ERROR')
+      const known = sqlError(e, ready && (e?.severity !== 'ERROR' || /^08/.test(e.code))) // 08: a pooler lost the server
       // without the commit nothing stays, whatever cut the connection
       throw known instanceof Known || ready ? known : new Known('connection-lost')
     } finally { await sql.end({ timeout: 2 }).catch(() => {}) }
@@ -154,6 +154,7 @@ const migrationState = {
   fields: ['applied', 'writing'],
   describe: () => [],
   run: ({ def, args, key }) => reading(def, key, async tx => {
+    await tx.unsafe('set local row_security = off').simple() // a row that a policy hides is an error, not "not applied"
     // The locks first: a writer that ended before this look is seen by the next one. One that waits counts too.
     const [locks] = await tx`select exists (select 1 from pg_catalog.pg_locks l join pg_catalog.pg_class c on c.oid = l.relation join pg_catalog.pg_namespace n on n.oid = c.relnamespace
       where l.locktype = 'relation' and l.database = (select oid from pg_catalog.pg_database where datname = current_database())
@@ -169,6 +170,7 @@ const functionDeploy = {
   asks: true,
   fields: ['slug', 'version', 'status'],
   check: (def, r) => {
+    if (!def.args?.name?.values) throw new Known('bad-settings') // saved before the names had to be a list
     const own = foldersOf(def, r.args)
     if (!Object.keys(r.files).every(n => own.some(f => n.startsWith(`${f}/`)))) throw new Known('bad-file') // of another function
     checkImports(r.files, entryOf(def, r.args))

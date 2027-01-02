@@ -28,6 +28,7 @@ const beside = (functions, more) => {
 
 export const checkJobs = jobs => {
   if (!isObject(jobs) || !Object.keys(jobs).length) fail('The file holds no jobs.')
+  const functionFolders = Object.values(jobs).filter(d => d?.type === 'function-deploy' && folder(d.files?.folder)).map(d => d.files.folder)
   for (const [name, def] of Object.entries(jobs)) {
     if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(name) || !isObject(def)) fail(`Bad job: ${name}`)
     for (const [k, v] of Object.entries(def)) if (!Object.hasOwn(rules, k) || !rules[k](v)) fail(`Job ${name}: bad setting ${k}`)
@@ -38,7 +39,7 @@ export const checkJobs = jobs => {
     if (def.type !== 'function-deploy') { if (def.files?.more) fail(`Job ${name}: only a function-deploy takes more folders`); continue }
     const functions = def.args.name
     if (!functions || functions.optional || !list(functions.values, v => /^[A-Za-z0-9][\w-]{0,60}$/.test(v))) fail(`Job ${name}: name the functions it may deploy (args.name.values)`)
-    for (const m of def.files.more ?? []) if (!beside(def.files.folder, m)) fail(`Job ${name}: the folder ${m} holds functions or lies in one`)
+    for (const m of def.files.more ?? []) if (!functionFolders.every(f => beside(f, m))) fail(`Job ${name}: the folder ${m} holds functions or lies in one`)
   }
   return jobs
 }

@@ -46,6 +46,7 @@ const specsOf = text => {
   // each place by itself: a quote in a comment must not hide the import behind it
   for (const m of text.matchAll(/\b(from|import)/g)) {
     let i = after(m.index + m[0].length)
+    if (/^[^\x00-\x7f]+\s*["'(]/.test(text.slice(i, i + 20))) bad() // white space for another reader, perhaps
     if (text[i] === '"' || text[i] === "'") {
       const end = text.indexOf(text[i], i + 1)
       if (end >= 0) specs.push(text.slice(i + 1, end))
@@ -81,6 +82,7 @@ const readMap = text => {
 const targetOf = (spec, from, map, mapFile) => {
   if (spec.length > 500 || /[\\\s]/.test(spec) || spec.includes('deps=')) bad()
   if (/^\.\.?\//.test(spec)) return path.posix.join(path.posix.dirname(from), spec)
+  if (spec.split(/[/?]/).some(p => /^\.+$/.test(p))) bad() // ".." in an address takes the version away
   if (pinned.some(p => p.test(spec))) return null
   const key = Object.hasOwn(map, spec) ? spec : Object.keys(map).filter(k => k.endsWith('/') && spec.startsWith(k)).sort((a, b) => b.length - a.length)[0]
   if (!key) bad()
@@ -111,4 +113,16 @@ export const checkImports = (files, entry) => {
   if (given.length > 1 || !given.every(n => mapsBeside(entry).includes(n))) bad()
   const reached = reachedFrom(entry, n => Object.hasOwn(files, n) ? files[n] : undefined, given[0])
   if (!names.every(n => n === given[0] || reached.has(n))) bad()
+}
+
+// For the client: the entry, its map and every file they lead to. read(name) gives a text, or undefined when there is none.
+export const filesOf = (entry, read) => {
+  const beside = mapsBeside(entry).filter(n => read(n) !== undefined)
+  if (beside.length > 1) throw new Error('two maps beside the entry')
+  const reached = reachedFrom(entry, read, beside[0])
+  if (beside.length) for (const [k, v] of Object.entries(readMap(read(beside[0])))) {
+    const file = k.endsWith('/') ? null : targetOf(v, beside[0], {}, beside[0])
+    if (file && !reached.has(file)) throw new Error(`the map names "${k}", a file that this function does not import`)
+  }
+  return Object.fromEntries([...beside, ...reached].map(n => [n, read(n)]))
 }
