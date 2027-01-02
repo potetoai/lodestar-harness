@@ -72,7 +72,7 @@ describe('function deploy', { timeout: 40000 }, () => {
     })
     await new Promise(r => server.listen(0, '127.0.0.1', r))
     const k = await keeper(t, { shop: { deploy: { type: 'function-deploy', key: 'main', target: 'production', ref: 'abc', api: `http://127.0.0.1:${server.address().port}`,
-      args: { name: { values: ['hello'] } }, files: { folder: 'fn', ext: ['.ts', '.json'], max: 20 } } } })
+      args: { name: { values: ['hello'] } }, files: { folder: 'fn', more: ['fn/_shared'], ext: ['.ts', '.json'], max: 20 } } } })
     t.after(() => { server.closeAllConnections(); server.close() })
     k.start()
     return { k, seen }
@@ -81,7 +81,7 @@ describe('function deploy', { timeout: 40000 }, () => {
     const { k, seen } = await deploy(t, 201)
     const id = k.ask('deploy', { name: 'hello' }, { files: { 'fn/hello/index.ts': 'import "../_shared/a.ts"', 'fn/_shared/a.ts': 'export {}' } })
     const m = await k.approve('deploy')
-    assert.match(m.text, /_shared \/a\.ts|_shared\/a\.ts/)
+    assert.match(m.text, /fn\/_shared/)
     assert.deepEqual((await k.reach(id, 'done')).result, { slug: 'hello', version: 4, status: 'ACTIVE' })
     assert.equal(seen.url, '/v1/projects/abc/functions/deploy?slug=hello')
     assert.equal(seen.auth, `Bearer ${k.KEY}`)

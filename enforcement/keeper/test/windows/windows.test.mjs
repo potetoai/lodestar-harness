@@ -113,7 +113,7 @@ test('KK14 a key typed by an administrator is in the key store only', async () =
   let r = admin(['bot'], `${TOKEN}\n${OWNER}\n`)
   assert.equal(r.status, 0, r.stderr)
   const jobs = path.join(here, 'jobs.json')
-  fs.writeFileSync(jobs, JSON.stringify({ deploy: { type: 'function-deploy', key: 'main', ref: 'made-up', target: 'production', limit: 15, args: { name: { format: 'name' } }, files: { folder: 'functions', ext: ['.ts'], max: 5 } } }))
+  fs.writeFileSync(jobs, JSON.stringify({ deploy: { type: 'function-deploy', key: 'main', ref: 'made-up', target: 'production', limit: 15, args: { name: { values: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8'] } }, files: { folder: 'functions', ext: ['.ts'], max: 5 } } }))
   r = admin(['jobs', 'shop', jobs], 'yes\n')
   assert.equal(r.status, 0, r.stderr)
   r = admin(['key', 'shop', 'main'], `${KEY}\n`)
