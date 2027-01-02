@@ -21,7 +21,8 @@ const gaps = text => {
     while (!known.has(i)) {
       path.push(i)
       const two = text.slice(i, i + 2)
-      const next = two === '//' ? find(line, i + 2).next : two === '/*' ? find(block, i + 2).next : i < text.length && white.test(text[i]) ? i + 1 : -1
+      const html = /^(?:<!--|-->)/.exec(text.slice(i, i + 4)) // a line comment too, in a file that is no module
+      const next = html ? find(line, i + html[0].length).next : two === '//' ? find(line, i + 2).next : two === '/*' ? find(block, i + 2).next : i < text.length && white.test(text[i]) ? i + 1 : -1
       if (next < 0) { known.set(i, i); break }
       i = next
     }

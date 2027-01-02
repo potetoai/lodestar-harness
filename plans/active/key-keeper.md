@@ -458,4 +458,4 @@ Design of the extension (2027-01-02, KK18 to KK22; built, see the progress log):
 | 2027-01-02 | Critic run 6: 3 MINOR. Owner typed "duyệt key-keeper": KK18 to KK22 approved. Design of the extension written (section 6); next: tests first. |
 | 2027-01-02 | Step 5: field names checked on staging (names and types only); tests, then code of KK18 to KK20. Tried on the first project's main branch: its 7 functions, and 27 of 29 migrations fit into one question (the other two are applied already). Next: CI, security review, PR. |
 | 2027-01-02 | Security review of the extension (32ea7cd): 2 MAJOR (an address with `..` passed as pinned; the client needed a file that the Windows test does not copy), 6 MINOR; all fixed with tests. PR #301. |
-| 2027-01-02 | Review of the fixes (6e354fa): 1 MAJOR (white space that only the provider's parser knows hid an import), 3 MINOR; fixed with tests. |
+| 2027-01-02 | Review of the fixes (6e354fa): 1 MAJOR (white space that only the provider's parser knows hid an import), 3 MINOR; fixed with tests (c8ce6c4). Second look: 1 MAJOR, HTML-style comments hid one in the same way; fixed with tests. |
