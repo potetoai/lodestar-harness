@@ -86,7 +86,13 @@ test('KK6 an address with dots, or an unknown white space, is refused', () => {
     no(`import "${address}"`); no('', { z: address }); no('import "z/x"', { 'z/': `${address}/` })
   }
   for (const c of ['\u0085', '\u180e']) { no(`import${c}"https://evil.example/a.ts"`); no(`import x from ${c} "https://evil.example/a.ts"`); no(`import${c}("npm:zod")`) }
-  checkImports({ 'fn/a/index.ts': '// dữ liệu from đây, import ở đó' }, 'fn/a/index.ts')
+  // the white space that the provider's parser knows and JavaScript does not, in every place
+  for (const c of ['\u0085', '\u180e', '\u200b']) for (const gap of [c, c + ' ' + c, c + '/**/', '/**/' + c, c.repeat(30), c + '//' + c + '\n' + c]) {
+    const u = '"https://evil.example/a.ts"'
+    for (const text of ['import' + gap + u, 'import x from' + gap + u, 'export * from' + gap + u, 'import' + gap + '(' + u + ')', 'import(' + gap + u + gap + ')',
+      'import' + gap + '.defer(' + u + ')', 'import.' + gap + 'defer(' + u + ')', 'import.defer' + gap + '(' + u + ')']) no(text)
+  }
+  for (const text of ['// dữ liệu from đây, import ở đó', '// import ở (đây), from ở "đó"', 'const s = "a\u200bb"']) checkImports({ 'fn/a/index.ts': text }, 'fn/a/index.ts')
 })
 test('KK18 the question: function, number of files, folders, sign-in check', () => {
   const files = { 'app/functions/hello/index.ts': '', ...Object.fromEntries(Array.from({ length: 40 }, (_, n) => [`app/src/f${n}.ts`, ''])), 'packages/ai/src/x.ts': '' }

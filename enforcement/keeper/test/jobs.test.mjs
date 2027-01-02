@@ -56,6 +56,11 @@ describe('SQL jobs', { skip: !admin && 'KEEPER_TEST_PG is not set', timeout: 400
     await assert.rejects(write('select 1; select nothing'), code('sql-error', { position: 18, unsure: false }))
     await assert.rejects(write('select pg_sleep(30)', { limit: 1 }), code('sql-error', { sqlstate: '57014', unsure: false }))
   })
+  it('a server lost by a pooler, or one that stops, is unsure', async () => {
+    await q("create function lost() returns int language plpgsql as $$ begin raise exception 'made up' using errcode = '08006'; end $$")
+    try { await assert.rejects(write('select lost()'), code('sql-error', { sqlstate: '08006', unsure: true })) } finally { await q('drop function lost()') }
+    await assert.rejects(write('select pg_terminate_backend(pg_backend_pid())'), e => e.unsure !== false)
+  })
   it('a file with its own transaction is unsure after an error; no connection is not', async () => {
     await assert.rejects(write('begin; insert into made values (3); commit; select 1/0'), code('sql-error', { unsure: true }))
     await assert.rejects(types['sql-write'].run({ def: {}, files: { a: 'select 1' }, key: 'postgres://u:p@127.0.0.1:1/x' }), code('no-connection', { unsure: false }))

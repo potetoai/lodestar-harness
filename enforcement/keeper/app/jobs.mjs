@@ -12,6 +12,8 @@ const connect = async (key, options = {}) => {
 }
 const sqlError = (e, unsure) => /^[0-9A-Z]{5}$/.test(e?.code) && e?.severity
   ? new Known('sql-error', { sqlstate: e.code, position: Number(e.position) || undefined }, unsure) : e
+// The server or the way to it is gone, so a commit under way may have happened. 08: a pooler lost the server. 25P04: the time limit, always before the commit.
+const lost = e => /^08/.test(e?.code) || (e?.severity !== 'ERROR' && e?.code !== '25P04')
 
 // Runs work(tx) in a read-only transaction, for a login that can neither write nor read a secret table.
 const reading = async (def, key, work) => {
@@ -81,7 +83,7 @@ const sqlWrite = {
     } catch (e) {
       // the whole file is one transaction, unless it has its own commands for that
       if (Number(e?.position) > before.length) e.position = Number(e.position) - before.length
-      throw sqlError(e, ownTransaction(statements))
+      throw sqlError(e, ownTransaction(statements) || lost(e))
     } finally { await sql.end({ timeout: 2 }).catch(() => {}) }
   },
 }
@@ -141,7 +143,7 @@ const migration = {
     } catch (e) {
       if (e instanceof Known) throw e
       if (e?.code === 'TRANSACTION_ROLLED_BACK') throw new Known('rolled-back')
-      const known = sqlError(e, ready && (e?.severity !== 'ERROR' || /^08/.test(e.code))) // 08: a pooler lost the server
+      const known = sqlError(e, ready && lost(e))
       // without the commit nothing stays, whatever cut the connection
       throw known instanceof Known || ready ? known : new Known('connection-lost')
     } finally { await sql.end({ timeout: 2 }).catch(() => {}) }

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { Known } from './codes.mjs'
 
 const bad = () => { throw new Known('bad-import') }
+const white = /[\s\x85\u180e\u200b]/ // the last three: not for JavaScript, but for the parser of the provider (swc)
 // The place behind the white space and comments at i. Each place is read once, however often it is asked.
 const gaps = text => {
   const known = new Map(), ends = {}
@@ -20,7 +21,7 @@ const gaps = text => {
     while (!known.has(i)) {
       path.push(i)
       const two = text.slice(i, i + 2)
-      const next = two === '//' ? find(line, i + 2).next : two === '/*' ? find(block, i + 2).next : i < text.length && /\s/.test(text[i]) ? i + 1 : -1
+      const next = two === '//' ? find(line, i + 2).next : two === '/*' ? find(block, i + 2).next : i < text.length && white.test(text[i]) ? i + 1 : -1
       if (next < 0) { known.set(i, i); break }
       i = next
     }
@@ -46,7 +47,6 @@ const specsOf = text => {
   // each place by itself: a quote in a comment must not hide the import behind it
   for (const m of text.matchAll(/\b(from|import)/g)) {
     let i = after(m.index + m[0].length)
-    if (/^[^\x00-\x7f]+\s*["'(]/.test(text.slice(i, i + 20))) bad() // white space for another reader, perhaps
     if (text[i] === '"' || text[i] === "'") {
       const end = text.indexOf(text[i], i + 1)
       if (end >= 0) specs.push(text.slice(i + 1, end))

@@ -103,6 +103,12 @@ describe('migrations', { skip: !admin && 'KEEPER_TEST_PG is not set', timeout: 6
     await assert.rejects(run(1, 'none', `create table mig1 (a int); create function public.cut() returns trigger language plpgsql as $$ begin perform pg_terminate_backend(pg_backend_pid()); return null; end $$;
       create constraint trigger cut after insert on mig1 deferrable initially deferred for each row execute function public.cut(); insert into mig1 values (1)`), e => e.unsure !== false)
   })
+  it('a pooler that lost the server: unsure during the commit, a sure failure before it', async () => {
+    const lost = `create table mig1 (a int); create function public.cut() returns trigger language plpgsql as $$ begin raise exception 'made up' using errcode = '08006'; end $$;
+      create constraint trigger cut after insert on mig1 deferrable initially DEFERRED for each row execute function public.cut(); insert into mig1 values (1)`
+    await assert.rejects(run(1, 'none', lost), e => e.detail?.sqlstate === '08006' && e.unsure === true)
+    await assert.rejects(run(1, 'none', lost.replace('DEFERRED', 'IMMEDIATE')), code('sql-error', { sqlstate: '08006' }))
+  })
   it('through the keeper: question, press, run, answer', async t => {
     const k = await keeper(t, { shop: { schema: { type: 'migration', key: 'main', target: 'production', limit: 20, files: { folder: 'db/migrations', ext: ['.sql'] } } } })
     fs.writeFileSync(k.at('keys', 'shop.json'), JSON.stringify({ main: url }))
