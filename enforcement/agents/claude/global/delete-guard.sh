@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Delete guard: stops an agent's delete or overwrite outside its own scratch
 # folder, in projects where it is on. For mistakes, not against an agent that
-# hides a delete. Criteria: plans/active/scratch-cleanup.md, section 4.
+# hides a delete. Criteria: plans/completed/scratch-cleanup.md, section 4.
 #   delete-guard.sh hook          PreToolUse and UserPromptSubmit hook (install.sh)
 #   delete-guard.sh on            turn it on in this project; only the owner's typed line turns it off
 #   delete-guard.sh ask <file>    list items for the owner's approval: <full path><tab><reason> per line

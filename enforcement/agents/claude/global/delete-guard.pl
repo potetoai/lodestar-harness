@@ -1,7 +1,7 @@
 #!/usr/bin/env perl
 # The reader behind delete-guard.sh. It lets few, literal forms pass and blocks
 # the rest; whatever it cannot read is blocked too. "DG" numbers are the
-# criteria in plans/active/scratch-cleanup.md, section 4; "EX" those of phase 2b.
+# criteria in plans/completed/scratch-cleanup.md, section 4; "EX" those of phase 2b.
 use strict;
 use warnings;
 use Cwd ();

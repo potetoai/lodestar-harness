@@ -1,6 +1,6 @@
 # The lint of delete-guard.pl, loaded by it: advice on wide deletes written
 # inside scripts. It reads files only. "LR" numbers are the criteria in
-# plans/active/scratch-cleanup.md, section 5.
+# plans/completed/scratch-cleanup.md, section 5.
 use strict;
 use warnings;
 

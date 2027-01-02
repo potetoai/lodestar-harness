@@ -1,6 +1,6 @@
 # The weekly scratch report, loaded by delete-guard.pl, whose path, git and shell
 # readers it uses. It lists files and deletes nothing. "LR" numbers are the
-# criteria in plans/active/scratch-cleanup.md, section 5.
+# criteria in plans/completed/scratch-cleanup.md, section 5.
 use strict;
 use warnings;
 use POSIX ();

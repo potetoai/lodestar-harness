@@ -1,6 +1,6 @@
 #!/usr/bin/env perl
 # The reader behind env-guard.sh: does a call print, copy or replace a file that
-# holds keys? "EG" numbers are the criteria in plans/active/env-guard.md.
+# holds keys? "EG" numbers are the criteria in plans/completed/env-guard.md.
 #   env-guard.pl hook   the hook input (JSON) on stdin; prints PASS, BLOCK<text>
 #                       or NOTE<text>. Prints nothing when it cannot read the call:
 #                       then the fallback of env-guard.sh decides.

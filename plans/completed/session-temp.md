@@ -178,3 +178,4 @@ the files in the system temp folder today.
 | 2026-12-27 | Goal check, a new session with a plain test run in three projects: each got its own temp folder and nothing traced to the tests landed in the system temp folder. It also showed the slow drive; fixed. |
 | 2026-12-27 | A start took 8 to 11 s with 11 listed roots: it checked each one. It now checks only its own (ST10). |
 | 2026-12-27 | Goal check, second round: one project passed; another showed the path limit (decision log). Fixed, tests first. |
+| 2026-12-27 | Goal reached (PR #292). Closed on 2027-01-02, in release 2.9.25. |

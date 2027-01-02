@@ -877,6 +877,8 @@ they lie in a project and git does not ignore them.
 | 2026-12-26 | Phase 3: review 3 (of a310315) approved, 1 MINOR (a false finding after `&& (cmd)`, also after `&& ((n++))`) fixed with tests; the test for the open comment came only now | |
 | 2026-12-26 | Phase 3, LR9, second run by the owner (762fdbb, the same 2306 scripts): 13 findings, all in shell, 10 of them false: 6 in `test-delete-guard-2.sh` (names come from the file that sources it), 4 in `test.sh` (the same name is a loop variable elsewhere). In the projects: 1 finding, not false. The same 8 files not checked. Still more than a third false; a second narrowing or accepting it is the owner's choice | |
 | 2026-12-27 | One scratch root per project instead of one per drive | |
+| 2026-12-27 | Phase 3 merged; LR9 accepted with the second run (13 findings, the false ones explained above). One root per project merged | #287, #288 |
+| 2027-01-02 | Closed: all three phases are in release 2.9.25 | |
 
 ## Decision log
 
