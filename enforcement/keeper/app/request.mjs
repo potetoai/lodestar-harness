@@ -1,5 +1,6 @@
 // KK3, KK4: reads one request. Everything that is not expected is refused, before any key is loaded.
 import { Known } from './codes.mjs'
+import { types } from './jobs.mjs'
 
 const own = (o, k) => typeof k === 'string' && o && Object.hasOwn(o, k) ? o[k] : undefined
 const isObject = o => o !== null && typeof o === 'object' && !Array.isArray(o)
@@ -8,6 +9,8 @@ const formats = {
   month: s => /^\d{4}-(0[1-9]|1[0-2])$/.test(s),
   number: s => /^\d{1,9}$/.test(s),
   name: s => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,60}$/.test(s),
+  version: s => /^\d{14}$/.test(s),
+  after: s => s === 'none' || /^\d{14}$/.test(s),
   uuid: s => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s),
 }
 
@@ -30,7 +33,7 @@ const checkFiles = (given, rule) => {
   if (!rule ? names.length : !names.length || names.length > (rule.max ?? 1)) throw new Known('bad-file')
   if (new Set(names.map(n => n.toLowerCase())).size !== names.length) throw new Known('bad-file')
   for (const name of names) {
-    const good = typeof given[name] === 'string' && name.length <= 200 && name.startsWith(`${rule.folder}/`) && rule.ext.some(e => name.endsWith(e))
+    const good = typeof given[name] === 'string' && name.length <= 200 && [rule.folder, ...(rule.more ?? [])].some(f => name.startsWith(`${f}/`)) && rule.ext.some(e => name.endsWith(e))
       && name.split('/').every(p => part.test(p) && !p.endsWith('.') && !device.test(p))
     if (!good) throw new Known('bad-file')
   }
@@ -43,7 +46,7 @@ export const readRequest = (text, config) => {
   const def = own(own(config.projects, r.project)?.jobs, r.job)
   if (!def) throw new Known('unknown-job')
   const { project, job, args = {}, files = {} } = r
-  checkArgs(args, def.args ?? {})
+  checkArgs(args, own(types, def.type)?.args ?? def.args ?? {})
   checkFiles(files, def.files)
   return { project, job, args, files, def }
 }

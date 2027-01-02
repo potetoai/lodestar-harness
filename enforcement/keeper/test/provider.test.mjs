@@ -34,8 +34,10 @@ const setup = async t => {
 const opts = { timeout: 50000 }
 
 test('KK20 the listed fields come back, nothing else', opts, async t => {
-  const { k, seen, read } = await setup(t)
-  const all = await Promise.all(['functions', 'auth', 'third-party-auth', 'api'].map(read))
+  const { k, seen } = await setup(t)
+  const ids = ['functions', 'auth', 'third-party-auth', 'api'].map(what => k.ask('settings', { what }))
+  k.start() // one keeper for all, as on a machine
+  const all = await Promise.all(ids.map(id => k.reach(id, 'done', 'failed', 'unknown', 'refused')))
   for (const s of all) assert.equal(s.state, 'done', JSON.stringify(s))
   const [functions, settings, third, api] = all.map(s => s.result.answer)
   assert.deepEqual(functions, [{ slug: 'hello', version: 4, status: 'ACTIVE', verify_jwt: true }])

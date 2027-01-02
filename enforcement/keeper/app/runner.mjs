@@ -34,7 +34,7 @@ try {
   addSecret(key)
   const files = Object.fromEntries(r.files.map((name, n) => [name, fs.readFileSync(fileOf(r.id, n), 'utf8')]))
   const out = await type.run({ def, args: r.args, files, key, addSecret })
-  const fields = def.fields ?? type.fields ?? []
+  const fields = type.fields ?? def.fields ?? []
   finish({ state: 'done', result: Array.isArray(out) ? out.slice(0, def.rows ?? 100).map(row => pick(row, fields)) : pick(out, fields) })
 } catch (e) {
   if (e instanceof Known && !e.unsure) finish({ state: 'failed', code: e.code, detail: detail(e.detail) })

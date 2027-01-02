@@ -320,7 +320,7 @@ Measured on the CI runner (2026-12-30): read jobs 0.3 to 0.5 s; the message of a
 request; a killed write reported 2 s after the kill; first read after a boot, with the check of the
 services, 2 s. Probe (KK17 (a)): 52 attempts, 0 wrong.
 
-Design of the extension (2027-01-02, KK18 to KK22; not built yet):
+Design of the extension (2027-01-02, KK18 to KK22; built, see the progress log):
 
 - `app/settings.mjs` (new): `checkJobs` moves out of `admin.mjs`, which runs on import, so that
   `parts.test.mjs` can test each refusal at entry. A type with fields of its own (`type.fields`)
@@ -456,3 +456,4 @@ Design of the extension (2027-01-02, KK18 to KK22; not built yet):
 | 2027-01-02 | The first project's jobs compared with the job types: three gaps, KK18 to KK22 drafted. |
 | 2027-01-02 | Critic run 5, its 14 fixes in the criteria (owner); trial on staging passed (section 5). |
 | 2027-01-02 | Critic run 6: 3 MINOR. Owner typed "duyệt key-keeper": KK18 to KK22 approved. Design of the extension written (section 6); next: tests first. |
+| 2027-01-02 | Step 5: field names checked on staging (names and types only); tests, then code of KK18 to KK20. Tried on the first project's main branch: its 7 functions, and 27 of 29 migrations fit into one question (the other two are applied already). Next: CI, security review, PR. |

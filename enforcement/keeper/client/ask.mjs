@@ -1,12 +1,15 @@
 // The agent's side of the key keeper. It never sees a key.
 //   node ask.mjs check                                          the check of this session (KK2 c)
 //   node ask.mjs <project> <job> [name=value ...] [file ...]    sends a request, prints the answer
+//   after=folder   the version of the migration before the named file, read from its folder
+//   +<file>        the entry of a function, with its map and all files its imports lead to
 // Files are named from the current folder, with /. Exit code: 0 done, 1 any other end, 2 not sent.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { mapsBeside, reachedFrom } from '../app/bundle.mjs'
 
 const root = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'LodestarKeeper')
 const at = (...p) => path.join(root, ...p)
@@ -69,14 +72,45 @@ const readFile = name => {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(p)) } catch { return stop(`Cannot read as text: ${name}`) }
 }
 
+// KK19: the keeper compares this version with the newest one in the history.
+export const versionBefore = (names, file) => {
+  const all = names.filter(n => /^\d+_.*\.sql$/.test(n)).sort()
+  const versions = all.map(n => n.split('_')[0])
+  if (!all.includes(file)) throw new Error(`not a migration of its folder: ${file}`)
+  if (versions.some(v => v.length !== 14) || new Set(versions).size !== versions.length) throw new Error('a version in this folder is there twice or has not 14 digits')
+  return versions[all.indexOf(file) - 1] ?? 'none'
+}
+// read(name) gives the text of a file, or undefined when there is none
+export const filesOf = (entry, read) => {
+  const beside = mapsBeside(entry).filter(n => read(n) !== undefined)
+  if (beside.length > 1) throw new Error(`two maps beside ${entry}`)
+  return Object.fromEntries([...beside, ...reachedFrom(entry, read, beside[0])].map(n => [n, read(n)]))
+}
+const fileIfThere = name => fs.existsSync(path.join(process.cwd(), name)) ? readFile(name) : undefined
+const gather = rest => {
+  const args = {}, files = {}
+  for (const r of rest) {
+    const m = /^(\w+)=(.*)$/s.exec(r)
+    if (m) args[m[1]] = m[2]
+    else if (r.startsWith('+')) {
+      try { Object.assign(files, filesOf(r.slice(1), fileIfThere)) } catch (e) { stop(`${r.slice(1)}: ${e.code === 'bad-import' ? 'an import is not pinned, or its file is not there' : e.message}`) }
+    } else files[r] = readFile(r)
+  }
+  if (args.after === 'folder') {
+    const [file, ...others] = Object.keys(files)
+    if (!file || others.length) stop('after=folder needs one migration file.')
+    try { args.after = versionBefore(fs.readdirSync(path.dirname(file)), path.basename(file)) } catch (e) { stop(e.message) }
+  }
+  return { args, files }
+}
+
 const main = async ([project, job, ...rest]) => {
   if (!fs.existsSync(root)) { if (project === 'check') return 0; stop('The key keeper is not installed on this machine.') }
   const found = session()
   if (found.length) { console.error(`Key keeper: this session is not safe, so no request is sent. Tell the owner:\n${found.map(f => `- ${f}`).join('\n')}`); return 2 }
   if (project === 'check') return 0
   if (!project || !job) stop('Say the project and the job.')
-  const args = {}, files = {}
-  for (const r of rest) { const m = /^(\w+)=(.*)$/s.exec(r); if (m) args[m[1]] = m[2]; else files[r] = readFile(r) }
+  const { args, files } = gather(rest)
   const id = randomUUID()
   fs.writeFileSync(at('inbox', `${id}.tmp`), JSON.stringify({ project, job, args, files }))
   fs.renameSync(at('inbox', `${id}.tmp`), at('inbox', `${id}.json`))
