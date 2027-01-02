@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Weekly list of files that agents left outside the scratch folders, for the
 # owner. It reads the session records and the projects of projects.txt, and
-# deletes nothing. Criteria: plans/active/scratch-cleanup.md, section 5.
+# deletes nothing. Criteria: plans/completed/scratch-cleanup.md, section 5.
 #   scratch-report.sh make      write ~/.lodestar/scratch-report.txt now
 #   scratch-report.sh session   called by check-readiness.sh in the Lodestar repository:
 #                               show a finished report once, start "make" when one is due

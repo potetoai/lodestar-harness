@@ -188,8 +188,20 @@ toolchain_pinned() {
   ! grep -qE '(^|/)(requirements[^/]*\.txt|pyproject\.toml)$' <<<"$files" || [ -s .python-version ]
 }
 # .ai/last-maintenance holds the date (YYYY-MM-DD) of the last maintenance run.
-maintenance_recent() {   # GNU date (Linux, Git Bash) or BSD date (macOS)
-  local d s; d=$(tr -d '\r\n' < .ai/last-maintenance 2>/dev/null) || return 1
+# A branch cut before that run has an old copy, so the default branch as last
+# fetched counts too: one recent date is enough.
+maintenance_recent() {
+  local r
+  recent_date "$(cat .ai/last-maintenance 2>/dev/null)" && return 0
+  for r in origin/HEAD origin/main origin/master; do
+    # By commit id: Git Bash rewrites "origin/main:./..." as a Windows path.
+    r=$(git rev-parse -q --verify "$r^{commit}" 2>/dev/null) || continue
+    recent_date "$(git show "$r:./.ai/last-maintenance" 2>/dev/null)"; return
+  done
+  return 1
+}
+recent_date() {   # GNU date (Linux, Git Bash) or BSD date (macOS)
+  local d s; d=$(tr -d '\r\n' <<<"$1"); [ -n "$d" ] || return 1
   s=$(date -d "$d" +%s 2>/dev/null || date -j -f %Y-%m-%d "$d" +%s 2>/dev/null) || return 1
   [ $(( ($(date +%s) - s) / 86400 )) -le 14 ]
 }

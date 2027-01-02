@@ -1,5 +1,5 @@
 # The helper commands of env-guard.sh for environment files (EG7 to EG9 in
-# plans/active/env-guard.md). Loaded by env-guard.pl, whose path and git subs it uses.
+# plans/completed/env-guard.md). Loaded by env-guard.pl, whose path and git subs it uses.
 #   names <file>                     which variables it has, each "set" or "empty"
 #   add <file> <NAME>                an empty variable at the end, for the owner to fill in
 #   copy --from|--to <worktree>      environment files between two worktrees of a repository

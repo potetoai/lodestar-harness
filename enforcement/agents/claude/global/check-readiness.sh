@@ -134,11 +134,19 @@ fi
 # checked it: real projects kept done plans in active/ for weeks, and every
 # session reads them all. List active plans no commit has touched for
 # LODESTAR_STALE_PLAN_DAYS (2) days; an uncommitted plan is new and skipped.
+# A branch cut earlier has an old list: a plan the default branch (as last
+# fetched) has closed since is skipped, and a commit there counts.
 n=${LODESTAR_STALE_PLAN_DAYS:-2}; [[ $n =~ ^[0-9]+$ ]] || n=2
 cutoff=$(date -d "$n days ago" +%F 2>/dev/null || date -v-"$n"d +%F 2>/dev/null)
+main=; fork=
+for r in origin/HEAD origin/main origin/master; do
+  main=$(git rev-parse -q --verify "$r^{commit}" 2>/dev/null) && break
+done
+[ -n "$main" ] && fork=$(git merge-base HEAD "$main" 2>/dev/null)
 stale=$(for f in .ai/plans/active/*.md; do
   [ -f "$f" ] || continue
-  d=$(git log -1 --format=%cd --date=short -- "$f" 2>/dev/null)
+  [ -n "$fork" ] && git cat-file -e "$fork:./$f" 2>/dev/null && ! git cat-file -e "$main:./$f" 2>/dev/null && continue
+  d=$(git log -1 --format=%cd --date=short HEAD ${main:+"$main"} -- "$f" 2>/dev/null)
   [ -n "$d" ] && ! [[ $d > $cutoff ]] && echo "  $f (last commit $d)"
 done)
 if [ -n "$stale" ]; then

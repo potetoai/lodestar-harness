@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Env guard: stops an agent's call that would print, copy or lose a file that
 # holds keys (.env, *.key, ...). For mistakes, not against an agent that hides a
-# read. Criteria: plans/active/env-guard.md.
+# read. Criteria: plans/completed/env-guard.md.
 #   env-guard.sh hook      PreToolUse and UserPromptSubmit hook (install.sh)
 #   env-guard.sh session   SessionStart hook: says when the guard is off here
 #   env-guard.sh names <file>        the variables of an environment file: set or empty

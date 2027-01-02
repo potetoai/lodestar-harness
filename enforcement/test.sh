@@ -517,7 +517,17 @@ mv "$tmp/py/.ai/plans/completed.md" "$tmp/py/c.md"; out=$(remind "$tmp/py"); mv 
 t "global hook gives the old close step to a project without completed.md" bash -c 'grep -q "git mv it to .ai/plans/completed/" <<<"$1" && ! grep -q "row to .ai/plans/completed.md" <<<"$1"' _ "$out"
 out=$(LODESTAR_STALE_PLAN_DAYS=99999 remind "$tmp/py")
 t "stale-plan age can be set" bash -c '! grep -q "plans in .ai/plans/active/" <<<"$1"' _ "$out"
-git -C "$tmp/py" rm -q .ai/plans/active/old.md .ai/plans/active/new.md; rm "$tmp/py/.ai/plans/active/draft.md"; pc "$(date +%FT%T)"
+# The default branch moved on since this branch was cut: it closed old.md and worked on old2.md.
+echo '# old2' > "$tmp/py/.ai/plans/active/old2.md"; echo '# old3' > "$tmp/py/.ai/plans/active/old3.md"; pc '2020-01-02T12:00:00'
+b0=$(git -C "$tmp/py" rev-parse HEAD)
+git -C "$tmp/py" rm -q .ai/plans/active/old.md; echo more >> "$tmp/py/.ai/plans/active/old2.md"; pc "$(date +%FT%T)"
+git -C "$tmp/py" update-ref refs/remotes/origin/main HEAD; git -C "$tmp/py" reset -q --soft "$b0"; git -C "$tmp/py" checkout -q "$b0" -- .ai/plans/active
+echo '# mine' > "$tmp/py/.ai/plans/active/mine.md"; pc '2020-01-03T12:00:00'
+out=$(remind "$tmp/py")
+t "global hook on an old branch skips a plan the default branch closed or worked on" bash -c '! grep -qE "active/old2?.md" <<<"$1"' _ "$out"
+t "global hook on an old branch still lists a stale plan, on main or only here" bash -c 'grep -q "active/old3.md (last" <<<"$1" && grep -q "active/mine.md (last" <<<"$1"' _ "$out"
+git -C "$tmp/py" update-ref -d refs/remotes/origin/main
+git -C "$tmp/py" rm -q .ai/plans/active/{old,old2,old3,mine,new}.md; rm -f "$tmp/py/.ai/plans/active/draft.md"; pc "$(date +%FT%T)"
 out=$(CLAUDE_PROJECT_DIR=$tmp/py bash "$g" --prompt </dev/null)
 t "per-prompt gate does not repeat the handoff" bash -c '! grep -q handoff <<<"$1"' _ "$out"
 # Another worktree of the same repo with a handoff or its own active plan.
@@ -1554,6 +1564,18 @@ out=$(bash "$p/.claude/hooks/doctor.sh" "$p")
 t "doctor warns about a repeated mistake (D2)" grep -qE "⚠️ +D2 " <<<"$out"
 out=$(remind "$p")
 t "global hook reports maintenance due" bash -c 'grep -q "maintenance is due" <<<"$1" && grep -q "D1" <<<"$1"' _ "$out"
+# A branch cut before the last run: the default branch as last fetched counts too.
+maint_ref() {   # origin/main = a commit whose .ai/last-maintenance holds $1
+  local i=$tmp/maint.idx b; rm -f "$i"; b=$(git -C "$p" hash-object -w --stdin <<<"$1")
+  GIT_INDEX_FILE=$i git -C "$p" update-index --add --cacheinfo "100644,$b,.ai/last-maintenance"
+  b=$(GIT_INDEX_FILE=$i git -C "$p" write-tree)
+  git -C "$p" update-ref refs/remotes/origin/main "$(git -C "$p" -c user.name=t -c user.email=t@t commit-tree "$b" -m m)"
+}
+maint_ref "$(date +%F)"; out=$(bash "$p/.claude/hooks/doctor.sh" "$p")
+t "D1 is quiet on an old branch when the default branch had maintenance" bash -c '! grep -qE "⚠️ +D1 " <<<"$1"' _ "$out"
+maint_ref 2020-01-01; out=$(bash "$p/.claude/hooks/doctor.sh" "$p")
+t "D1 warns when the default branch is overdue too" grep -qE "⚠️ +D1 " <<<"$out"
+git -C "$p" update-ref -d refs/remotes/origin/main
 sedi 's/| open |/| enforced |/' "$p/.ai/feedback-log.md"; date +%F > "$p/.ai/last-maintenance"
 out=$(bash "$p/.claude/hooks/doctor.sh" "$p")
 t "enforced repeats and fresh maintenance clear D1/D2" bash -c '! grep -qE "⚠️ +D[12] " <<<"$1"' _ "$out"
