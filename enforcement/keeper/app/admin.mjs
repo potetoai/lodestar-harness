@@ -5,6 +5,7 @@
 //   node admin.mjs jobs <project> <file>  the jobs of a project; shows them and asks
 import { Known } from './codes.mjs'
 import { types } from './jobs.mjs'
+import { checkJobs, isKeyName } from './settings.mjs'
 import { at, load, readOnce, save, sha } from './store.mjs'
 
 const fail = text => { throw new Known(text) }
@@ -32,27 +33,6 @@ const line = (question, hidden) => new Promise((done, failed) => {
 })
 
 const project = name => /^[a-z0-9][a-z0-9-]{0,30}$/.test(name ?? '') && name !== 'bot' ? name : fail('A project name has small letters, digits and dashes, and is not "bot".')
-const isObject = o => o !== null && typeof o === 'object' && !Array.isArray(o)
-const text = v => typeof v === 'string' && v.length > 0
-const list = (v, test = text) => Array.isArray(v) && v.length > 0 && v.every(test)
-const number = (v, max) => Number.isInteger(v) && v > 0 && v <= max
-const rules = {
-  type: v => Object.hasOwn(types, v), key: v => /^[a-z][A-Za-z0-9_]{0,30}$/.test(v), target: text, fields: v => list(v), rows: v => number(v, 1000), limit: v => number(v, 3600),
-  query: text, secretTables: v => Array.isArray(v) && v.every(t => /^(\w+|"[^"]+")\.(\w+|"[^"]+")$/.test(t)), ref: v => /^[a-z0-9-]{1,40}$/.test(v), verifyJwt: v => typeof v === 'boolean',
-  args: v => isObject(v) && Object.values(v).every(a => isObject(a) && (list(a.values) || ['date', 'month', 'number', 'name', 'uuid'].includes(a.format))),
-  files: v => isObject(v) && /^[\w./-]+$/.test(v.folder ?? '') && list(v.ext, e => /^\.\w+$/.test(e)) && (v.max === undefined || number(v.max, 200)),
-}
-const needs = { 'sql-read': ['query', 'fields', 'secretTables'], 'sql-write': ['target', 'files'], 'function-deploy': ['target', 'files', 'ref'] }
-const checkJobs = jobs => {
-  if (!isObject(jobs) || !Object.keys(jobs).length) fail('The file holds no jobs.')
-  for (const [name, def] of Object.entries(jobs)) {
-    if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(name) || !isObject(def)) fail(`Bad job: ${name}`)
-    for (const [k, v] of Object.entries(def)) if (!Object.hasOwn(rules, k) || !rules[k](v)) fail(`Job ${name}: bad setting ${k}`)
-    for (const k of ['type', 'key', ...(needs[def.type] ?? [])]) if (def[k] === undefined) fail(`Job ${name}: ${k} is missing`)
-    if (def.type === 'sql-write' && (def.files.max ?? 1) !== 1) fail(`Job ${name}: one file at a time`)
-  }
-  return jobs
-}
 
 const actions = {
   async bot() {
@@ -66,7 +46,7 @@ const actions = {
   },
   async key(name, key) {
     const file = at('keys', `${project(name)}.json`)
-    if (!rules.key(key ?? '')) fail('Give the name of the key.')
+    if (!isKeyName(key ?? '')) fail('Give the name of the key.')
     const value = await line(`Key ${key} of ${name} (not shown): `, true)
     if (value.length < 8) fail('Too short for a key. Nothing was saved.')
     save(file, { ...load(file, {}), [key]: value })

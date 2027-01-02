@@ -144,7 +144,7 @@ const ask = async r => {
   const def = config.projects[r.project].jobs[r.job]
   const files = Object.fromEntries(r.files.map((name, n) => [name, fs.readFileSync(fileOf(r.id, n), 'utf8')]))
   let text
-  try { text = question(config, r, def, types[def.type].describe(files, r.args), lastUnknown(r.project)) } catch (e) {
+  try { text = question(config, r, def, types[def.type].describe(files, r.args, def), lastUnknown(r.project)) } catch (e) {
     if (!(e instanceof Known)) throw e
     return final(r, 'refused', e.code)
   }

@@ -26,7 +26,8 @@ export const clean = (text, max = 80) => {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s
 }
 
-// lines: [{ text, danger }] from the job type. All marked lines are shown, or the request is refused.
+// lines: [{ text, danger, always }] from the job type; a text can be { en, vi }. All lines marked as
+// dangerous or "always" are shown, or the request is refused.
 export const question = (config, r, def, lines, lastUnknown) => {
   const w = texts(config)
   const head = [w.ask, '', `${w.project}: ${clean(r.project)}`, `${w.job}: ${clean(r.job)}`, `${w.target}: ${clean(def.target ?? '?')}`]
@@ -35,14 +36,17 @@ export const question = (config, r, def, lines, lastUnknown) => {
   head.push(`#${r.hash.slice(0, 12)}`)
   if (lastUnknown) head.push('', w.last)
   if (lines.length) head.push('', `${w.does}:`)
-  const counts = new Map()
-  for (const l of [...lines.filter(l => l.danger), ...lines.filter(l => !l.danger)]) {
-    const line = l.danger ? `⚠️ ${clean(l.text, 5000)}` : `• ${clean(l.text)}`
+  const counts = new Map(), must = new Set()
+  const first = l => l.always ? 0 : l.danger ? 1 : 2
+  for (const l of lines.toSorted((a, b) => first(a) - first(b))) {
+    const said = typeof l.text === 'string' ? l.text : l.text[config.language] ?? l.text.en
+    const line = `${l.danger ? '⚠️' : '•'} ${clean(said, l.danger || l.always ? 5000 : 80)}`
+    if (first(l) < 2) must.add(line)
     counts.set(line, (counts.get(line) ?? 0) + 1)
   }
   const all = [...counts].map(([line, n]) => n > 1 ? `${line} (×${n})` : line)
   const marked = all.filter(l => l.startsWith('⚠️')).length
-  const shown = all.slice(0, Math.max(marked, 25))
+  const shown = all.slice(0, Math.max(must.size, 25))
   if (all.length > shown.length) shown.push(w.more(all.length - shown.length))
   if (marked) shown.push('', w.danger)
   const text = [...head, ...shown].join('\n')

@@ -136,6 +136,59 @@ Revised after the spike (step 1); its results are in section 5.
   On the owner's machine the probe, a real press and one restart run after the install and
   before the first real key; after each update a check that only reads rights runs. Its output,
   without names of accounts or projects, goes into the plan.
+- KK18. Function files outside one folder. A `function-deploy` job may name more folders that the
+  functions import from. A named folder may not contain, or lie in, the folder of any function;
+  a shared folder beside the functions may be named. A request holds files of the function's own
+  folder and of those folders. A file that no import leads to from the entry is refused; exempt is one
+  `deno.json` or `import_map.json` directly beside the entry, and one in any other folder is
+  refused. Imports are followed through that map too, and each local target must be a file of the
+  request. The job lists the function names it may deploy; a format is refused when the jobs are
+  entered. The question names the function, the number of files, each folder they come from and
+  whether the function checks the caller's sign-in, marked when it does not. A job without
+  more folders takes files of the function's own folder only.
+- KK19. Migrations. A job type of its own takes one file named `<version>_<name>.sql` and asks each
+  time, with the message of KK9. It runs the file and writes its version, name and text into the
+  provider's migration history (`supabase_migrations.schema_migrations`) in one transaction: both
+  happen or none.
+  (a) A version has exactly 14 digits; a history with any other form is refused. Without the table
+  or one of its columns version, name, statements the job refuses and creates nothing.
+  (b) The request names the version directly before the file in the project's migration folder; the
+  agent's client reads it there. The keeper locks the table against every other writer, waits
+  shortly for that, else refuses. Under the lock it refuses when the version is there already or
+  the newest one there is not the named one. Only for an empty history may the request say "none".
+  The question shows both versions.
+  (c) Refused before the question: BEGIN, START, COMMIT, END, ROLLBACK, ABORT, SAVEPOINT, RELEASE
+  and PREPARE TRANSACTION as statements, a file that names the schema `supabase_migrations`, and a
+  file too large for one question; only a migration that no database has applied may be split.
+  DO and CALL are allowed: a commit inside them fails and nothing stays. A statement that cannot
+  run in a transaction fails with nothing left.
+  (d) The result gives the version and the number of statements. After an unknown result a read job
+  shows whether the version is in the history: there means all of it was applied; not there, once
+  no session of that job is left on the server, means none.
+- KK20. Provider settings. A read job type calls only fixed GET addresses that stand in the
+  keeper's code, for the one project of the job: the function list, the sign-in settings, the
+  third-party sign-in list, the API settings. The fields it returns stand in the code; the job's
+  settings cannot add or name any, and a job that tries is refused when it is entered. A field taken by a name
+  pattern is returned only when its value is true or false, any other only when its full name
+  stands in the code. A secret comes back as "set" (a non-empty text), "not set" (empty or null) or
+  "missing" (no such field). Nothing else of an answer leaves the job, also on an error.
+- KK21. One token, one project. Each provider token reaches one project only. The keeper may hold
+  one for staging and one for production, as two projects of the keeper; the agent keeps only a
+  staging one. The old account-wide token is revoked before the keeper's first function deploy to
+  production. Then, and again after the switch of KK15, a check from the agent's account shows that
+  its token is refused for production and works for staging.
+- KK22. Proof of KK18 to KK20. Tests use a fake provider and a real Postgres of the provider's
+  major version, whose history table has the exact definition the provider's CLI makes. Each
+  refusal is seen with nothing written. Tested too: a protected function name sent to the job without the sign-in
+  check; a migration that fails half way; a DO block that works and one that tries to commit; a
+  skipped version; two migrations at once, of which one is applied. Every field of each fake
+  answer that is not on the list, also unknown and nested ones and the body of an error, holds
+  its own made-up secret, and none appears in the result, log or message. An answer that is refused, cut
+  short or of another form gives a failed job, never an empty or partial result.
+  The first real function deploy and the first real migration go to staging through the keeper
+  before one goes to production. The same fixed calls before and after that deploy, one with and
+  one without a sign-in, give the same status codes, and the sign-in setting is equal. After that
+  migration the CLI's own list shows it as applied and the project's own compare passes.
 
 The jobs of a project, each marked "reads" or "asks", stand in that project's own
 plan, with its own approval.
@@ -149,7 +202,14 @@ plan, with its own approval.
    ends, the owner runs a list, elevated and reading only, of what would fail KK2 (a) on the
    machine; it judges the rights as if the daily account were a standard user.
 4. Owner, at the machine: standard account for daily work, install, probe, new keys into the keeper.
-5. The project moves its jobs, read jobs first. Then the old keys are revoked.
+5. Extension for the first consuming project (KK18 to KK22): a trial on staging (done, section 5),
+   critic, the owner's approval, tests, build, security review, PR, one update of the keeper by the owner.
+   The build and its tests also cover (critic run 6): before the question, a file version that is
+   not later than the named one is refused; the read job of KK19 (d) also shows whether a session holds a
+   write lock on the history table, and "not there" counts as none only without such a lock.
+6. The project moves its jobs in its own plan: read jobs, then writes to staging, then the agent's
+   scripts use the staging token and the old account-wide token is revoked, then writes to production,
+   then the other old keys are revoked.
 
 ## 4. Open points
 
@@ -192,6 +252,15 @@ Crash experiment (step 3, 2026-12-29, same branch, `spike/crash.ps1`), a worker 
   a runner cannot restart. So the last sentence of KK17 (e) cannot pass in CI as written. Proposal
   to the owner: CI checks that the task has the boot trigger and starts it by hand; the restart
   on the owner's machine, already in KK17, proves the trigger.
+
+Trial for KK18 and KK21 (2027-01-02), on the staging project of the first consuming project: a
+provider token limited to staging gets 200 there and 403 for production (function list, sign-in
+settings, API settings). A throwaway function with files of three folders outside the functions
+folder and one package through its `deno.json` was deployed with the keeper's own code and that token,
+answered right on the first call, and was removed (404 afterwards). So the limit "cannot read files outside
+`backend/`" belongs to the CLI, not to the provider's API.
+On 2027-01-01 the newest of that project's 29 migrations was on staging and production, so none of its
+three large ones has to go through the keeper or be split.
 
 ## 6. Design of the build (2026-12-29)
 
@@ -251,6 +320,42 @@ Measured on the CI runner (2026-12-30): read jobs 0.3 to 0.5 s; the message of a
 request; a killed write reported 2 s after the kill; first read after a boot, with the check of the
 services, 2 s. Probe (KK17 (a)): 52 attempts, 0 wrong.
 
+Design of the extension (2027-01-02, KK18 to KK22; built, see the progress log):
+
+- `app/settings.mjs` (new): `checkJobs` moves out of `admin.mjs`, which runs on import, so that
+  `parts.test.mjs` can test each refusal at entry. A type with fields of its own (`type.fields`)
+  refuses `fields` in the settings, and `runner.mjs` takes `type.fields` before `def.fields`.
+- function-deploy: `files.more` is a list of folders. Below the functions folder one may be named only when its
+  first part begins with `_` (a function's name never does); none may equal or contain the functions
+  folder. `args.name` must be a list of values. `request.mjs` accepts the folder and `more`; `check` of the type
+  narrows it to `<folder>/<name>/` and `more`.
+- `bundle.mjs`: one map file directly beside the entry, none elsewhere, never both kinds; map keys that begin with `.` or `/`
+  or hold `:` are refused; a prefix key is resolved and its target checked like any import; then
+  every other file must be reached from the entry. Try it on the real functions of the first project.
+- `describe(files, args, def)` may give lines that are always shown (not cut by the limit of 25) with words in both
+  languages: function, number of files, folders, sign-in check (marked when off); for a migration
+  both versions. File names of a deploy are no longer listed.
+- Type `migration`: argument `after` with a new format `version` (14 digits or `none`), file name
+  `<14 digits>_<name>.sql`. Refused at intake: a version not later than `after`, the transaction
+  statements (PREPARE only as PREPARE TRANSACTION), any text with `supabase_migrations`. Run: `sql.begin` of the
+  package (a broken connection cannot continue outside the transaction), read committed, time limits as in
+  `sql-write`; look for table and columns; `lock table ... in share row exclusive mode` with
+  `lock_timeout` 5 s, then back to default; compare versions; the file; the history row with
+  `pg_catalog.text[]`; commit. Unsure only when the commit was sent and no ERROR came back.
+- Type `migration-state`: `sql-read` with a fixed query: version in the history, and whether a session holds a write
+  lock on that table (`pg_locks`).
+- Type `provider-read`: argument `what` with the values functions, auth, third-party-auth, api. Functions: slug, version,
+  status, verify_jwt. Auth: site_url, uri_allow_list, the two Google client id fields, the switches of the
+  project's check, the two refresh token settings, `external_*_enabled` and `hook_*_enabled`; the Google secret as set,
+  not set or missing. Third party: id. API: max_rows, db_schema. A field that is missing or of another type
+  gives `bad-answer`. Check the field names on staging first, printing names and types only.
+- `client/ask.mjs`: `after=folder` reads the version before the file from its folder; `+<file>` sends a function's entry with
+  all files its imports lead to.
+- CI: the SQL tests run against `postgres:17` in Docker on Linux. The test table: version text primary key, statements text[],
+  name text; compare it with the definition in the provider's CLI.
+- Tests to change because of KK18: `fn/_shared` needs `more` (jobs.test.mjs), `format: 'name'` needs
+  `values` (windows.test.mjs).
+
 ## Criteria review
 
 - Run 1 (full, 2026-12-28, as KS8 to KS14 of the common draft): not read: consuming projects, the machine's accounts, provider docs; Windows and Telegram behaviour from knowledge, to confirm in the spike.
@@ -299,7 +404,26 @@ services, 2 s. Probe (KK17 (a)): 52 attempts, 0 wrong.
 - MINOR: a cut-off write that cannot be reported (no network, dead bot token) blocks update and uninstall without end (KK13). Fix: showing it to the owner in the elevated update or uninstall counts as reported. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed.
 - MINOR: the list in step 3 is incomplete without elevation (195 of 295 tasks seen), and while the daily account is an administrator every file counts as writable. Fix: the owner runs it elevated, and it judges the rights as if the account were a standard user. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed.
 - MINOR: KK17 (d) does not name an update that fails halfway. Fix: break one halfway, then check that keys and records are kept and that the old version works or the keeper is off, as reported. Left to the owner (run limit); the owner asked for the fix on 2026-12-29: fixed.
-- Reviewed criteria: ff61146b0a7ec7a39287f636591bccfff50e3853
+- Run 5 (full, 2027-01-02): not read: the consuming project's own files, `setup.ps1`, `check.ps1`, `machine.mjs`, `client/`, most test bodies, the CI log, the owner's machine, provider docs.
+- BLOCKER: KK21 against KK22 and step 6: a production-only token cannot make the first deploy, which goes to staging; and the old token is revoked too late. Fix, KK21: each provider token reaches one project only. The keeper may hold one for staging and one for production, as two projects of the keeper; the agent keeps only a staging one. The agent gets its limited token and the old account-wide token is revoked before the keeper's first function deploy to production. Then, and again after the switch of KK15, a check from the agent's account shows that its token is refused for production and works for staging. Step 6 in the same order. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- BLOCKER: KK18 refuses the function's own `deno.json`, to which no import leads. Fix: exempt is one `deno.json` or `import_map.json` directly beside the entry; one in any other folder is refused. Imports are followed through that map too, and each local target must be a file of the request. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- MAJOR: KK19 "own transaction commands": the existing test also counts DO and CALL, common in migrations. Fix: refused before the question are BEGIN, START, COMMIT, END, ROLLBACK, ABORT, SAVEPOINT, RELEASE and PREPARE TRANSACTION as statements. DO and CALL are allowed: a commit inside them fails and nothing stays. A statement that cannot run in a transaction fails with nothing left. KK22 tests a DO block that works and one that tries to commit. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- MAJOR: KK19 does not notice a skipped migration. Fix: the request names the version directly before the file in the project's migration folder; the agent's client reads it there. Under the lock the keeper refuses when the newest version in the history is another one. The question shows both versions. Only for an empty history may the request say "none". KK22 tests a skipped version. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- MAJOR: KK19 is silent on a missing or different history table, the lock and how versions compare. Fix: a version has exactly 14 digits; a history with any other form is refused. The lock is on the table itself, blocks every other writer, waits shortly, then the job refuses. Without the table or a column version, name or statements the job refuses and creates nothing. A file that names the schema `supabase_migrations` is refused. KK22 tests each, and two migrations at once, of which one is applied. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- MAJOR: KK19, migrations too large for one question: splitting one that staging already has breaks the compare. Fix: such a file is refused before anything runs; only a migration that no database has applied may be split. Before the build a read-only check lists which migrations are not yet in production. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- MAJOR (security): KK18, a job with the sign-in check off and a free function name can deploy a protected function without that check. Fix: a function-deploy job lists the function names it may deploy; a format is refused when the jobs are entered. The question says whether the function checks the caller's sign-in and marks it when it does not. KK22 tests a protected name sent to the job without the check. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- MAJOR: KK18 and KK21 rest on two things nobody tried. Fix, step 5, before the tests, on staging: (a) a throwaway function that imports one file of each named folder and one package through `deno.json` is deployed with the keeper's exact call, answers, and is removed; (b) a token limited to staging is made and tried against both projects. Results in section 5. If (b) fails, the owner decides before the build. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- MAJOR (security): KK20, the runner takes the fields of the settings before those of the code. Fix: the settings cannot add or name fields; a job that tries is refused when it is entered. A field taken by a name pattern is returned only when its value is true or false; any other only when its full name stands in the code. A secret is "set" (non-empty text), "not set" (empty or null) or "missing" (no such field). Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- MAJOR: KK22 tests only secrets in the fields the author thought of. Fix: every field of each fake answer that is not on the list, also unknown and nested ones and the body of an error, holds its own made-up secret; none appears in the result, log or message. An answer that is refused, cut short or of another form gives a failed job, never an empty or partial result. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- MINOR: KK19 "the CLI sees the migration as applied" has no test. Fix, KK22: the history table of the test has the exact definition the provider's CLI makes; after the first migration on staging the CLI's own list shows it as applied. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- MINOR: KK19, how an unknown result is cleared up. Fix: a read job shows whether the version is in the history: there means all of it was applied; not there, once no session of that job is left on the server, means none. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- MINOR: KK18 "one of another function" and "more folders" are not defined. Fix: a named folder may not contain, or lie in, the folder of any function; checked when the jobs are entered. A shared folder beside the functions may be named. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- MINOR: KK22 "answers as before" has nothing to compare with. Fix: the same fixed calls before and after the deploy, one with and one without a sign-in; the status codes and the sign-in setting are equal. Left to the owner (run limit); the owner agreed to the fix on 2027-01-02: fixed.
+- Run 6 (narrowed, 2027-01-02): not read: the consuming project's own files, `setup.ps1`, `check.ps1`, `machine.mjs`, most of `worker.mjs` and `client/`, the tests, the CI log, provider and PostgreSQL docs.
+- MINOR: KK19 (b) no longer refuses a file version older than the named one. Fix: refuse it before the question. Kept as written (past run 3): in step 5, for the build and its tests.
+- MINOR: KK19 (d): a read-only login may not see the job's session behind a pooler. Fix: also show whether a session holds a write lock on the history table. Kept as written (past run 3): in step 5, for the build and its tests.
+- MINOR: run 5 asked which migrations are not yet in production; the plan did not say. Fixed: section 5.
+- Reviewed criteria: afd9bdc4a774c6b3650652cede8e2903ea4a0dc1
 
 ## Decision log
 
@@ -326,3 +450,12 @@ services, 2 s. Probe (KK17 (a)): 52 attempts, 0 wrong.
 | 2026-12-29 | Step 3, part 1: worker, job types and tests green on Linux and Windows (PR #296, draft). Next: the Windows part. |
 | 2026-12-30 | Step 3, part 2: Windows part, client, first security review (15 findings) fixed; CI green on Linux and Windows (PR #296). |
 | 2026-12-30 | Second security review, of the fixes only: 1 BLOCKER, 3 MAJOR, 5 MINOR in the SQL reader, the import check, the machine check and the search; fixed. |
+| 2026-12-31 | Step 4: daily account is a standard user, keeper installed from the merge of PR #298, probe on the owner's machine: 50 attempts, 0 wrong, read jobs 0.4 to 0.5 s. |
+| 2027-01-01 | Bot and owner entered; real presses: "yes" ran, "no" gave rejected and did not run. |
+| 2027-01-02 | Restart (KK17): the worker was started by its boot trigger 8 s after boot, ended with code 0 after 45 s; then the session check passed, a read job took 1.6 s, a made-up write ran after a press. Step 4 done but for the real keys. |
+| 2027-01-02 | The first project's jobs compared with the job types: three gaps, KK18 to KK22 drafted. |
+| 2027-01-02 | Critic run 5, its 14 fixes in the criteria (owner); trial on staging passed (section 5). |
+| 2027-01-02 | Critic run 6: 3 MINOR. Owner typed "duyệt key-keeper": KK18 to KK22 approved. Design of the extension written (section 6); next: tests first. |
+| 2027-01-02 | Step 5: field names checked on staging (names and types only); tests, then code of KK18 to KK20. Tried on the first project's main branch: its 7 functions, and 27 of 29 migrations fit into one question (the other two are applied already). Next: CI, security review, PR. |
+| 2027-01-02 | Security review of the extension (32ea7cd): 2 MAJOR (an address with `..` passed as pinned; the client needed a file that the Windows test does not copy), 6 MINOR; all fixed with tests. PR #301. |
+| 2027-01-02 | Review of the fixes (6e354fa): 1 MAJOR (white space that only the provider's parser knows hid an import), 3 MINOR; fixed with tests (c8ce6c4). Second look: 1 MAJOR, HTML-style comments hid one in the same way; fixed with tests. |

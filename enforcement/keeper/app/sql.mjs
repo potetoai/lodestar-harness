@@ -213,5 +213,9 @@ export const readSql = text => {
   if (!all.length) bad()
   return all.map(describe)
 }
+// KK19: a migration runs in the keeper's transaction, so it has no commands for one. The END of a function
+// body written as BEGIN ATOMIC is taken for one too; such a function is written with $$.
+export const hasTransaction = text => statementsOf(text).some(([a, b]) => !a.quoted
+  && (/^(begin|start|commit|end|rollback|abort|savepoint|release)$/.test(a.word) || (a.word === 'prepare' && !b?.quoted && b?.word === 'transaction')))
 // A file with its own transaction commands may be half done after an error.
 export const ownTransaction = list => list.some(s => /^(BEGIN|START|COMMIT|END|ROLLBACK|ABORT|SAVEPOINT|RELEASE|PREPARE|CALL|DO)$/.test(s.kind))

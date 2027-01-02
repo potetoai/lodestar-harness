@@ -113,7 +113,7 @@ test('KK14 a key typed by an administrator is in the key store only', async () =
   let r = admin(['bot'], `${TOKEN}\n${OWNER}\n`)
   assert.equal(r.status, 0, r.stderr)
   const jobs = path.join(here, 'jobs.json')
-  fs.writeFileSync(jobs, JSON.stringify({ deploy: { type: 'function-deploy', key: 'main', ref: 'made-up', target: 'production', limit: 15, args: { name: { format: 'name' } }, files: { folder: 'functions', ext: ['.ts'], max: 5 } } }))
+  fs.writeFileSync(jobs, JSON.stringify({ deploy: { type: 'function-deploy', key: 'main', ref: 'made-up', target: 'production', limit: 15, args: { name: { values: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8'] } }, files: { folder: 'functions', ext: ['.ts'], max: 5 } } }))
   r = admin(['jobs', 'shop', jobs], 'yes\n')
   assert.equal(r.status, 0, r.stderr)
   r = admin(['key', 'shop', 'main'], `${KEY}\n`)
@@ -158,7 +158,8 @@ test('KK2 (c) the check in the session', async () => {
   assert.equal(fs.readdirSync(at('outbox')).length, before, 'no request was sent')
   await asAgent('cmdkey.exe /delete:made-up-server')
   const elevated = spawnSync('C:\\agent\\node.exe', ['C:\\agent\\ask.mjs', 'check'], { encoding: 'utf8' })
-  assert.notEqual(elevated.status, 0, 'an elevated session')
+  assert.equal(elevated.status, 2, 'an elevated session')
+  assert.match(elevated.stderr, /administrator rights/)
 })
 
 test('KK17 (e) killed before, during and after a write', async t => {

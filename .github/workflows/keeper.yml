@@ -23,7 +23,7 @@ jobs:
       - run: node --test --test-force-exit enforcement/keeper/test/windows/windows.test.mjs
         shell: powershell
 
-  # The worker and its jobs with a fake Telegram server; SQL against a throwaway PostgreSQL.
+  # The worker and its jobs with a fake Telegram server; SQL against a throwaway PostgreSQL of the version the provider runs.
   worker:
     strategy:
       fail-fast: false
@@ -39,8 +39,9 @@ jobs:
       - run: node enforcement/keeper/test/get-postgres.mjs
       - if: runner.os == 'Linux'
         run: |
-          sudo systemctl start postgresql
-          sudo -u postgres psql -c "create role tester superuser login password 'made-up'" -c 'create database tester owner tester'
-          echo 'KEEPER_TEST_PG=postgres://tester:made-up@127.0.0.1:5432/tester' >> "$GITHUB_ENV"
+          docker run -d --name pg -e POSTGRES_USER=tester -e POSTGRES_PASSWORD=made-up -p 127.0.0.1:5433:5432 postgres:17
+          # the first start of the image is a setup without the network: wait for the one behind it
+          timeout 60 bash -c 'until docker exec pg pg_isready -h 127.0.0.1 -U tester; do sleep 1; done'
+          echo 'KEEPER_TEST_PG=postgres://tester:made-up@127.0.0.1:5433/tester' >> "$GITHUB_ENV"
       - run: node --test --test-force-exit --test-timeout=60000 enforcement/keeper/test/*.test.mjs
         shell: bash

@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { types } from '../app/jobs.mjs'
-import { keeper } from './harness.mjs'
+import { keeper, until } from './harness.mjs'
 
 const admin = process.env.KEEPER_TEST_PG
 describe('SQL jobs', { skip: !admin && 'KEEPER_TEST_PG is not set', timeout: 40000 }, () => {
@@ -56,6 +56,11 @@ describe('SQL jobs', { skip: !admin && 'KEEPER_TEST_PG is not set', timeout: 400
     await assert.rejects(write('select 1; select nothing'), code('sql-error', { position: 18, unsure: false }))
     await assert.rejects(write('select pg_sleep(30)', { limit: 1 }), code('sql-error', { sqlstate: '57014', unsure: false }))
   })
+  it('a server lost by a pooler, or one that stops, is unsure', async () => {
+    await q("create function lost() returns int language plpgsql as $$ begin raise exception 'made up' using errcode = '08006'; end $$")
+    try { await assert.rejects(write('select lost()'), code('sql-error', { sqlstate: '08006', unsure: true })) } finally { await q('drop function lost()') }
+    await assert.rejects(write('select pg_terminate_backend(pg_backend_pid())'), e => e.unsure !== false)
+  })
   it('a file with its own transaction is unsure after an error; no connection is not', async () => {
     await assert.rejects(write('begin; insert into made values (3); commit; select 1/0'), code('sql-error', { unsure: true }))
     await assert.rejects(types['sql-write'].run({ def: {}, files: { a: 'select 1' }, key: 'postgres://u:p@127.0.0.1:1/x' }), code('no-connection', { unsure: false }))
@@ -72,7 +77,7 @@ describe('function deploy', { timeout: 40000 }, () => {
     })
     await new Promise(r => server.listen(0, '127.0.0.1', r))
     const k = await keeper(t, { shop: { deploy: { type: 'function-deploy', key: 'main', target: 'production', ref: 'abc', api: `http://127.0.0.1:${server.address().port}`,
-      args: { name: { values: ['hello'] } }, files: { folder: 'fn', ext: ['.ts', '.json'], max: 20 } } } })
+      args: { name: { values: ['hello'] } }, files: { folder: 'fn', more: ['fn/_shared'], ext: ['.ts', '.json'], max: 20 } } } })
     t.after(() => { server.closeAllConnections(); server.close() })
     k.start()
     return { k, seen }
@@ -81,13 +86,20 @@ describe('function deploy', { timeout: 40000 }, () => {
     const { k, seen } = await deploy(t, 201)
     const id = k.ask('deploy', { name: 'hello' }, { files: { 'fn/hello/index.ts': 'import "../_shared/a.ts"', 'fn/_shared/a.ts': 'export {}' } })
     const m = await k.approve('deploy')
-    assert.match(m.text, /_shared \/a\.ts|_shared\/a\.ts/)
+    assert.match(m.text, /fn\/_shared/)
     assert.deepEqual((await k.reach(id, 'done')).result, { slug: 'hello', version: 4, status: 'ACTIVE' })
     assert.equal(seen.url, '/v1/projects/abc/functions/deploy?slug=hello')
     assert.equal(seen.auth, `Bearer ${k.KEY}`)
     assert.deepEqual(seen.metadata, { name: 'hello', entrypoint_path: 'fn/hello/index.ts', verify_jwt: true })
     assert.deepEqual(seen.files.map(f => path.posix.basename(f)).sort(), ['a.ts', 'index.ts'])
-    await k.runs[0].ended // with nothing open it ends; each request starts it again
+    await k.runs[0].ended
+    const mapped = k.ask('deploy', { name: 'hello' }, { files: { 'fn/hello/index.ts': '', 'fn/hello/deno.json': '{}' } })
+    k.start()
+    await until('a second question', () => k.status(mapped).state === 'asked')
+    await k.approve('deploy')
+    await k.reach(mapped, 'done')
+    assert.equal(seen.metadata.import_map_path, 'fn/hello/deno.json')
+    await k.runs.at(-1).ended // with nothing open it ends; each request starts it again
     const bad = k.ask('deploy', { name: 'hello' }, { files: { 'fn/hello/index.ts': 'import "npm:zod"' } })
     k.start()
     assert.equal((await k.reach(bad, 'refused')).code, 'bad-import')
